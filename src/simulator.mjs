@@ -1,0 +1,129 @@
+import { channelKey, requireThat } from './event.mjs'
+import { Inbox } from './inbox.mjs'
+
+// Synthetic accounts only. Values are explicit policy examples, not platform defaults.
+export const examples = [
+  ['qq1/dev', 'qq', 'qq1', 'group', 'same', null, 'all', 'denied'],
+  ['qq1/me', 'qq', 'qq1', 'private', 'same', null, 'all', 'unknown'],
+  ['qq1/ops', 'qq', 'qq1', 'group', 'ops', null, 'mention', 'unknown'],
+  [
+    'tg1/team/topic/42',
+    'telegram',
+    'tg1',
+    'group',
+    '-7',
+    '42',
+    'all',
+    'allowed',
+  ],
+  [
+    'tg1/team/topic/43',
+    'telegram',
+    'tg1',
+    'group',
+    '-7',
+    '43',
+    'all',
+    'denied',
+  ],
+].map(([alias, platform, bot, kind, peer, topic, receive, send]) => {
+  const channel = { platform, bot, kind, peer, topic }
+  return { alias, channel, key: channelKey(channel), receive, send }
+})
+
+export class Simulator {
+  #box
+  #origins = new Map()
+  #now
+  constructor(now = Date.now) {
+    this.#box = new Inbox({ now })
+    this.#now = now
+  }
+  sweep() {
+    this.#box.sweep()
+    for (const [eventId, entry] of this.#origins) {
+      if (entry.until <= this.#now()) this.#origins.delete(eventId)
+    }
+  }
+  run(action, params = {}) {
+    this.sweep()
+    const { on, subscription, consumer, match, eventId } = params
+    const target = () => {
+      const row = examples.find((x) => x.alias === on)
+      requireThat(row, 'unknown_channel')
+      return row
+    }
+    switch (action) {
+      case 'bots.list':
+        return [
+          ...new Map(
+            examples.map(({ channel: { bot, platform } }) => [
+              bot,
+              { bot, platform },
+            ]),
+          ).values(),
+        ]
+      case 'channels.list':
+        return structuredClone(
+          examples.filter(
+            (x) => params.bot === undefined || x.channel.bot === params.bot,
+          ),
+        )
+      case 'capabilities': {
+        const { key, receive, send } = target()
+        return {
+          key,
+          receive,
+          send,
+          reply: !eventId
+            ? 'event_required'
+            : this.#origins.get(eventId)?.key === key
+              ? 'allowed'
+              : 'no_matching_event',
+          history: 'unsupported',
+        }
+      }
+      case 'subscriptions.create':
+        return this.#box.subscribe({
+          subscription,
+          consumer,
+          match,
+          channel: target().channel,
+        })
+      case 'inbox.pull':
+        return this.#box.pull(subscription, consumer)
+      case 'inbox.ack':
+        return this.#box.ack(subscription, consumer, params.deliveryId)
+      case 'demo.inject': {
+        const { channel, key, receive, alias } = target()
+        const result = this.#box.receive({ ...params, channel }, receive)
+        if (result.eventId && !this.#origins.has(result.eventId)) {
+          this.#origins.set(result.eventId, {
+            key,
+            alias,
+            until: this.#now() + 60_000,
+          })
+        }
+        return result
+      }
+      case 'reply': {
+        requireThat(params.dryRun === true, 'simulation_only')
+        requireThat(on === undefined, 'origin_only')
+        const origin = this.#origins.get(eventId)
+        requireThat(origin, 'unknown_or_expired_event')
+        return { action: 'would_reply', on: origin.alias, eventId }
+      }
+      case 'send': {
+        requireThat(params.dryRun === true, 'simulation_only')
+        const { send } = target()
+        return {
+          action: send === 'allowed' ? 'would_send' : 'blocked',
+          on,
+          permission: send,
+        }
+      }
+      default:
+        throw Error('unknown_action')
+    }
+  }
+}
