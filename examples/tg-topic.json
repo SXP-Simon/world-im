@@ -1,0 +1,16 @@
+{
+  "message": {
+    "chat": {
+      "id": -7,
+      "type": "supergroup"
+    },
+    "is_topic_message": true,
+    "message_thread_id": 42,
+    "message_id": 5,
+    "from": {
+      "id": 1001,
+      "is_bot": false
+    },
+    "text": "活动几点开始？"
+  }
+}

@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
@@ -30,6 +31,12 @@ test('real child processes share the service and acknowledge one event', async (
       encoding: 'utf8',
       windowsHide: true,
       timeout: 10000,
+      input:
+        args[1] === 'replay'
+          ? readFileSync(
+              new URL('../examples/qq-mention.json', import.meta.url),
+            )
+          : '',
     })
     assert.equal(child.status, 0, child.stderr)
     return JSON.parse(child.stdout)
@@ -69,4 +76,6 @@ test('real child processes share the service and acknowledge one event', async (
   assert.equal(call('send', 'qq1/dev', '--dry-run').action, 'blocked')
   call('inbox', 'ack', 'dev', packet.deliveryId, '--consumer', 'agent')
   assert.equal(pull(), null)
+  call('demo', 'replay', 'qq1/dev')
+  assert.equal(pull().event.text, '几点集合？')
 })

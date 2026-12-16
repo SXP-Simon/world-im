@@ -12,6 +12,7 @@ const syntax = {
   'subscriptions.create': ['subscription', 'on event consumer'],
   'inbox.pull': ['subscription', 'consumer'],
   'inbox.ack': ['subscription deliveryId', 'consumer'],
+  'demo.replay': ['on', ''],
   'demo.inject': ['on', 'id sender text mention self'],
   reply: ['', 'event dry-run'],
   send: ['on', 'dry-run'],
@@ -82,6 +83,21 @@ async function cli(argv) {
     self: !!v.self,
     dryRun: !!v['dry-run'],
   })
+  if (op === 'demo.replay') {
+    requireThat(!process.stdin.isTTY, 'pipe_one_fixture')
+    const parts = []
+    let size = 0
+    for await (const chunk of process.stdin) {
+      size += chunk.length
+      requireThat(size <= 48000, 'payload_too_large')
+      parts.push(chunk)
+    }
+    params.frame = JSON.parse(
+      Buffer.concat(parts)
+        .toString('utf8')
+        .replace(/^\uFEFF/, ''),
+    )
+  }
   const response = await fetch('http://127.0.0.1:' + port + '/v1', {
     method: 'POST',
     headers: {

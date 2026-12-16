@@ -1,4 +1,5 @@
 import { channelKey, requireThat } from './event.mjs'
+import { replay } from './replay.mjs'
 import { Inbox } from './inbox.mjs'
 
 // Synthetic accounts only. Values are explicit policy examples, not platform defaults.
@@ -94,6 +95,11 @@ export class Simulator {
         return this.#box.pull(subscription, consumer)
       case 'inbox.ack':
         return this.#box.ack(subscription, consumer, params.deliveryId)
+      case 'demo.replay':
+        return this.run('demo.inject', {
+          on,
+          ...replay(target().channel, params.frame),
+        })
       case 'demo.inject': {
         const { channel, key, receive, alias } = target()
         const result = this.#box.receive({ ...params, channel }, receive)

@@ -1,0 +1,11 @@
+{
+  "t": "GROUP_AT_MESSAGE_CREATE",
+  "d": {
+    "id": "m1",
+    "author": {
+      "member_openid": "alice"
+    },
+    "group_openid": "same",
+    "content": "几点集合？"
+  }
+}
