@@ -1,0 +1,72 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { spawn, spawnSync } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
+import { randomBytes } from 'node:crypto'
+import { once } from 'node:events'
+import { createInterface } from 'node:readline'
+
+test('real child processes share the service and acknowledge one event', async (t) => {
+  const file = fileURLToPath(new URL('../src/cli.mjs', import.meta.url))
+  const env = {
+    ...process.env,
+    WORLD_PORT: '0',
+    WORLD_TOKEN: randomBytes(32).toString('hex'),
+  }
+  const service = spawn(process.execPath, [file, 'serve'], {
+    env,
+    windowsHide: true,
+    stdio: ['ignore', 'pipe', 'inherit'],
+  })
+  t.after(() => service.kill())
+  const lines = createInterface({ input: service.stdout })
+  const [line] = await once(lines, 'line', {
+    signal: AbortSignal.timeout(10000),
+  })
+  env.WORLD_PORT = String(JSON.parse(line).port)
+  function call(...args) {
+    const child = spawnSync(process.execPath, [file, ...args, '--json'], {
+      env,
+      encoding: 'utf8',
+      windowsHide: true,
+      timeout: 10000,
+    })
+    assert.equal(child.status, 0, child.stderr)
+    return JSON.parse(child.stdout)
+  }
+  const spec = call(
+    'subscriptions',
+    'create',
+    'dev',
+    '--on',
+    'qq1/dev',
+    '--event',
+    'mention',
+    '--consumer',
+    'agent',
+  )
+  const send = [
+    'demo',
+    'inject',
+    'qq1/dev',
+    '--id',
+    'm',
+    '--sender',
+    'a',
+    '--text',
+    'demo',
+  ]
+  call(...send)
+  const pull = () => call('inbox', 'pull', 'dev', '--consumer', 'agent')
+  assert.equal(pull(), null)
+  call(...send, '--mention')
+  const packet = pull()
+  assert.equal(spec.key, packet.event.key)
+  assert.equal(
+    call('reply', '--event', packet.event.eventId, '--dry-run').on,
+    'qq1/dev',
+  )
+  assert.equal(call('send', 'qq1/dev', '--dry-run').action, 'blocked')
+  call('inbox', 'ack', 'dev', packet.deliveryId, '--consumer', 'agent')
+  assert.equal(pull(), null)
+})

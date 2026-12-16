@@ -1,0 +1,112 @@
+#!/usr/bin/env node
+import { parseArgs } from 'node:util'
+import { once } from 'node:events'
+import { server } from './server.mjs'
+import { requireThat } from './event.mjs'
+
+// Named operands and flags, independent of the transport.
+const syntax = {
+  'bots.list': ['', ''],
+  'channels.list': ['', 'bot'],
+  capabilities: ['on', 'event'],
+  'subscriptions.create': ['subscription', 'on event consumer'],
+  'inbox.pull': ['subscription', 'consumer'],
+  'inbox.ack': ['subscription deliveryId', 'consumer'],
+  'demo.inject': ['on', 'id sender text mention self'],
+  reply: ['', 'event dry-run'],
+  send: ['on', 'dry-run'],
+}
+const flags = new Set(['mention', 'self', 'dry-run', 'json'])
+const words = (s) => s.split(' ').filter(Boolean)
+const { WORLD_TOKEN: token, WORLD_PORT: portText = '17473' } = process.env
+const port = Number(portText)
+async function cli(argv) {
+  if (!argv.length || argv[0] === '--help') {
+    console.log('World IM · local simulation only\nworld serve')
+    for (const [k, [args, opts]] of Object.entries(syntax)) {
+      console.log(
+        [
+          'world',
+          k.replace('.', ' '),
+          args,
+          ...words(opts).map((x) => '--' + x),
+        ]
+          .filter(Boolean)
+          .join(' '),
+      )
+    }
+    return
+  }
+  requireThat(
+    Number.isInteger(port) && port >= 0 && port <= 65535,
+    'invalid_port',
+  )
+  requireThat(token && /^[A-Za-z0-9_-]{32,128}$/.test(token), 'set_world_token')
+  const head = argv.shift()
+  if (head === 'serve') {
+    requireThat(!argv.length, 'invalid_arguments')
+    const s = server(token)
+    s.listen(port, '127.0.0.1')
+    await once(s, 'listening')
+    console.log(JSON.stringify({ simulated: true, port: s.address().port }))
+    return
+  }
+  const op = Object.hasOwn(syntax, head) ? head : head + '.' + argv.shift()
+  requireThat(Object.hasOwn(syntax, op), 'unknown_command')
+  const [args, opts] = syntax[op]
+  const options = Object.fromEntries(
+    [...words(opts), 'json'].map((k) => [
+      k,
+      { type: flags.has(k) ? 'boolean' : 'string' },
+    ]),
+  )
+  const { positionals, values: v } = parseArgs({
+    args: argv,
+    options,
+    allowPositionals: true,
+  })
+  requireThat(positionals.length === words(args).length, 'invalid_arguments')
+  const params = Object.fromEntries(
+    words(args).map((k, i) => [k, positionals[i]]),
+  )
+  Object.assign(params, {
+    on: v.on ?? params.on,
+    bot: v.bot,
+    consumer: v.consumer,
+    eventId: op === 'subscriptions.create' ? undefined : v.event,
+    match: op === 'subscriptions.create' ? v.event : undefined,
+    sender: v.sender,
+    messageId: v.id,
+    text: v.text,
+    mentioned: !!v.mention,
+    self: !!v.self,
+    dryRun: !!v['dry-run'],
+  })
+  const response = await fetch('http://127.0.0.1:' + port + '/v1', {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      authorization: 'Bearer ' + token,
+    },
+    body: JSON.stringify({ action: op, params }),
+    signal: AbortSignal.timeout(5000),
+    redirect: 'error',
+  })
+  const result = await response.json()
+  requireThat(response.ok, result.error || 'service_error')
+  console.log(
+    JSON.stringify(v.json ? result.data : result, null, v.json ? 0 : 2),
+  )
+}
+cli(process.argv.slice(2)).catch((err) => {
+  const code =
+    err.code === 'EADDRINUSE'
+      ? 'port_in_use'
+      : err.cause?.code === 'ECONNREFUSED'
+        ? 'start_world_serve'
+        : /^[a-z_]+$/.test(err.message)
+          ? err.message
+          : 'invalid_request'
+  console.error(JSON.stringify({ error: code }))
+  process.exitCode = 1
+})
