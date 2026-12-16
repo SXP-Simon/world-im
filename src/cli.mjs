@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { demo } from './demo.mjs'
 import { parseArgs } from 'node:util'
 import { once } from 'node:events'
 import { server } from './server.mjs'
@@ -23,19 +24,52 @@ const { WORLD_TOKEN: token, WORLD_PORT: portText = '17473' } = process.env
 const port = Number(portText)
 async function cli(argv) {
   if (!argv.length || argv[0] === '--help') {
-    console.log('World IM · local simulation only\nworld serve')
+    console.log(
+      'World IM · local simulation only\nworld demo [--json]  ·  offline, no token required\nworld serve  ·  local API, requires WORLD_TOKEN',
+    )
     for (const [k, [args, opts]] of Object.entries(syntax)) {
       console.log(
         [
           'world',
           k.replace('.', ' '),
           args,
-          ...words(opts).map((x) => '--' + x),
+          ...words(opts).map(
+            (x) => '--' + x + (flags.has(x) ? '' : ' <value>'),
+          ),
+          '[--json]',
         ]
           .filter(Boolean)
           .join(' '),
       )
     }
+    return
+  }
+  if (
+    argv[0] === 'demo' &&
+    (argv.length === 1 || (argv.length === 2 && argv[1] === '--json'))
+  ) {
+    const result = demo()
+    if (argv.length === 2) console.log(JSON.stringify(result))
+    else
+      console.log(
+        [
+          'World IM · 离线模拟，不连接真实账号',
+          '同 ID 私聊  ' + result.privateChat,
+          '普通群消息  ' + result.ordinary,
+          '群里点名    ' +
+            result.mentioned +
+            ' → ' +
+            result.packet.subscription,
+          '重复点名    ' + result.repeated,
+          '回复原消息  ' + result.reply.action + ' → ' + result.reply.on,
+          '主动发言    ' +
+            result.send.action +
+            ' (' +
+            result.send.permission +
+            ')',
+          '确认后待读  ' + (result.afterAck === null ? '0' : '1'),
+        ].join('\n'),
+      )
     return
   }
   requireThat(
