@@ -5,7 +5,10 @@ export function requireThat(condition, code) {
 }
 
 export function id(value) {
-  requireThat(typeof value === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(value), 'invalid_id')
+  requireThat(
+    typeof value === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(value),
+    'invalid_id',
+  )
   return value
 }
 
@@ -37,7 +40,10 @@ export function message(raw) {
   for (const field of ['self', 'mentioned']) {
     requireThat(typeof raw[field] === 'boolean', 'missing_evidence')
   }
-  requireThat(typeof raw.text === 'string' && raw.text.length <= 8000, 'invalid_text')
+  requireThat(
+    typeof raw.text === 'string' && raw.text.length <= 8000,
+    'invalid_text',
+  )
   return {
     version: 1,
     type: 'message.created',
