@@ -1,17 +1,17 @@
 # World IM
 
-[架构与操作路径](ARCHITECTURE.md) · [Scope 与平台动作](SCOPES.md) · [Penguin 宿主管理](https://github.com/SXP-Simon/penguin-harness/blob/feat/world-receiver/plugins/world-receiver/HOST.md) · [QQ 双群实测](https://github.com/SXP-Simon/penguin-harness/blob/feat/world-receiver/plugins/world-receiver/AGENT-BENCH.md)
+[World 的定位与架构](ARCHITECTURE.md) · [给 Agent 接账号或为 Session 选位置](BINDINGS.md) · [Scope 与平台动作](SCOPES.md) · [Penguin 宿主管理](https://github.com/SXP-Simon/penguin-harness/blob/feat/world-receiver/plugins/world-receiver/HOST.md) · [QQ 双群实测](https://github.com/SXP-Simon/penguin-harness/blob/feat/world-receiver/plugins/world-receiver/AGENT-BENCH.md)
 
 | 操作 | 用途 |
 | --- | --- |
 | `world ls` | 浏览消息位置、能力、子话题和获准的最近消息 |
 | `world watch` | 临时监听当前可见事件，进程退出时结束 |
 | `world call` | 按平台和原事件资格执行回复、媒体读取、独立发送或扩展动作 |
-| `world binding ls / set / rm` | 由当前宿主查询、保存或解除消息位置与会话的长期绑定 |
+| `world binding ls / set / rm` | 由宿主管理账号自动分配规则、具体位置与会话的绑定 |
 
-Session 由宿主管理。Penguin 提供 `penguin session create` 和 `penguin session ls`，既可先选群，也可先建会话。原 `world hook` 继续可用。没有宿主时前三个入口仍可独立使用。以下 `world` 等价于 `node src/cli.mjs`。无需账号的最短路径是 `node src/cli.mjs demo`。
+账号自动分配用 `world binding ls --account fs1` 预览，管理员确认后再保存。Session 由宿主管理。Penguin 提供 `penguin session create` 和 `penguin session ls`，既可先选群，也可先建会话。原 `world hook` 继续可用。没有宿主时前三个入口仍可独立使用。以下 `world` 等价于 `node src/cli.mjs`。无需账号的最短路径是 `node src/cli.mjs demo`。
 
-真实接入按配置启用。QQ 已用双群对照。飞书使用[原 SDK 配合模拟网络](https://github.com/SXP-Simon/penguin-harness/blob/feat/world-receiver/plugins/world-receiver/FEISHU.md)，验证文本、话题、回复、独立发送和原消息表情。以下离线夹具与实接适配器分开计数。
+真实接入按配置启用。QQ 已用双群对照。飞书使用[原 SDK 配合模拟网络](https://github.com/SXP-Simon/penguin-harness/blob/feat/world-receiver/plugins/world-receiver/FEISHU.md)，验证文本、话题、回复、独立发送、原消息表情和按话题读取一页历史。以下离线夹具与实接适配器分开计数。
 
 ## 先检查接收模式
 
