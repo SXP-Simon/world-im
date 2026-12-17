@@ -110,6 +110,16 @@ export class Inbox {
     const first = this.#queue(subscription, consumer).values().next().value
     return first ? structuredClone(first.packet) : null
   }
+  // Inspect pending deliveries without consuming the current head. An
+  // authenticated control input must not wait behind a running model call.
+  pending(subscription, consumer) {
+    const packets = []
+    for (const { packet } of this.#queue(subscription, consumer).values()) {
+      packets.push(structuredClone(packet))
+      if (packets.length === 16) break
+    }
+    return packets
+  }
   ack(subscription, consumer, deliveryId) {
     const pending = this.#queue(subscription, consumer)
     requireThat(pending.delete(deliveryId), 'no_pending_delivery')

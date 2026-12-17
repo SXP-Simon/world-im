@@ -4,6 +4,7 @@ import { once } from 'node:events'
 import { spawn } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { qqPeer, qqReceiver } from '../src/qq-receiver.mjs'
+import { digest, channelKey } from '../src/event.mjs'
 
 const token = 'd'.repeat(48)
 test('CLI resolves media only for an outstanding receipt', async (t) => {
@@ -255,6 +256,60 @@ async function start(t, scope = channels, now) {
   }
   return { host, call }
 }
+test('trusted original inputs use per-scope sender grants; preview cannot spend the head', async (t) => {
+  const key = channelKey({
+    platform: 'qq',
+    bot: 'qq-' + digest(['qq', appId]).slice(0, 24),
+    kind: 'group',
+    peer: channels[0].peer,
+  })
+  const sender = digest([key, event.senderOpenid])
+  const { host, call } = await start(t, [
+    { ...channels[0], controllers: [sender], reply: spec },
+    channels[1],
+  ])
+  host.state('ready')
+  await call('subscriptions.create', spec)
+  assert.ok(!JSON.stringify(await call('ls', { on: spec.on })).includes(sender))
+  const dm = { ...spec, on: 'qq/private', match: 'message', subscription: 'dm' }
+  await call('subscriptions.create', dm)
+  for (const [i, extra] of [
+    {},
+    { original: true, senderOpenid: 'another' },
+    { original: true },
+    { kind: 'c2c', original: true },
+  ].entries()) {
+    host.accept(
+      { ...event, content: '/new', messageId: String(i), ...extra },
+      async () => assert.fail(),
+    )
+  }
+  const entries = await call('inbox.pending', spec)
+  assert.deepEqual(
+    entries.map((d) => d.event.canRotate),
+    [undefined, false, true],
+  )
+  assert.equal((await call('inbox.pull', dm)).event.canRotate, false)
+  assert.deepEqual(await call('inbox.pull', spec), entries[0])
+  await assert.rejects(
+    call('inbox.pending', { ...spec, consumer: 'other' }),
+    /no_access/,
+  )
+  const tail = entries.at(-1)
+  await assert.rejects(
+    call('reply', {
+      subscription: spec.subscription,
+      consumer: spec.consumer,
+      eventId: tail.event.eventId,
+      deliveryId: tail.deliveryId,
+      text: 'no',
+    }),
+    /no_reply_permit/,
+  )
+  host.state('idle')
+  await assert.rejects(call('inbox.pending', spec), /no_access/)
+})
+
 test('exclusive replies bind queue head, subscription, actor and original callback', async (t) => {
   let clock = 0
   const { host, call } = await start(

@@ -69,6 +69,20 @@ export function qqReceiver(
   now = Date.now,
 ) {
   const rows = resources(appId, channels, alias)
+  // Operators grant control to sender fingerprints within one specific scope.
+  // This list is never exposed in ls, watch or the public resource description.
+  const controllers = new Map(
+    rows.map((row, i) => {
+      const ids = channels[i].controllers ?? []
+      requireThat(
+        Array.isArray(ids) &&
+          ids.length <= 64 &&
+          ids.every((s) => typeof s === 'string' && /^[a-f0-9]{64}$/.test(s)),
+        'invalid_controllers',
+      )
+      return [row.key, new Set(ids)]
+    }),
+  )
   const enabled = rows.some((row) => row.reply)
   let inbox = new Inbox({ now })
   const permits = new Map()
@@ -219,6 +233,8 @@ export function qqReceiver(
         }
         case 'inbox.pull':
           return inbox.pull(p.subscription, p.consumer)
+        case 'inbox.pending':
+          return inbox.pending(p.subscription, p.consumer)
         case 'inbox.ack': {
           const done = inbox.ack(p.subscription, p.consumer, p.deliveryId)
           for (const table of [readers, permits])
@@ -288,11 +304,16 @@ export function qqReceiver(
           row.media && (kind === 'private' || mentioned) && event.media?.length
             ? event.media
             : undefined
+        const sender = digest([row.key, senderOpenid])
+        const original =
+          event.original === true && (kind === 'private' || mentioned)
         const result = inbox.receive(
           {
             channel: row.channel,
             messageId: digest([row.key, messageId]),
-            sender: digest([row.key, senderOpenid]),
+            sender,
+            original,
+            canRotate: original && controllers.get(row.key).has(sender),
             mentioned,
             self: false,
             text: content,

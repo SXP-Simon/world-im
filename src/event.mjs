@@ -85,6 +85,9 @@ export function message(raw) {
     self: raw.self,
     mentioned: raw.mentioned,
     text: raw.text,
+    ...(raw.original === true
+      ? { original: true, canRotate: raw.canRotate === true }
+      : {}),
     ...(raw.media ? { media: [...raw.media] } : {}),
   }
 }

@@ -189,7 +189,10 @@ export class Simulator {
         })
       case 'demo.inject': {
         const { channel, key, receive, alias } = target()
-        const result = this.#box.receive({ ...params, channel }, receive)
+        const result = this.#box.receive(
+          { ...params, channel, original: false },
+          receive,
+        )
         if (result.eventId && !this.#origins.has(result.eventId)) {
           this.#origins.set(result.eventId, {
             key,
