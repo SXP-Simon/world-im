@@ -55,6 +55,29 @@ export class Simulator {
       return row
     }
     switch (action) {
+      case 'ls': {
+        if (eventId !== undefined) {
+          requireThat(on === undefined, 'origin_only')
+          const origin = this.#origins.get(eventId)
+          requireThat(origin, 'unknown_or_expired_event')
+          return {
+            on: origin.alias,
+            eventId,
+            ...this.run('capabilities', { on: origin.alias, eventId }),
+          }
+        }
+        if (on === undefined) return this.run('bots.list')
+        if (examples.some((x) => x.channel.bot === on))
+          return this.run('channels.list', { bot: on })
+        const { receive } = target()
+        return {
+          on,
+          events: receive === 'all' ? ['message', 'mention'] : ['mention'],
+          actions: ['reply', 'send'],
+          dryRunOnly: true,
+          ...this.run('capabilities', { on }),
+        }
+      }
       case 'bots.list':
         return [
           ...new Map(

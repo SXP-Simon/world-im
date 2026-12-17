@@ -41,6 +41,12 @@ test('real child processes share the service and acknowledge one event', async (
     assert.equal(child.status, 0, child.stderr)
     return JSON.parse(child.stdout)
   }
+  assert.deepEqual(call('ls'), call('bots', 'list'))
+  assert.deepEqual(call('ls', 'qq1'), call('channels', 'list', '--bot', 'qq1'))
+  assert.deepEqual(call('ls', 'qq1/ops').events, ['mention'])
+  assert.equal(call('ls', 'qq1/dev').dryRunOnly, true)
+  assert.throws(() => call('call', 'demo', 'inject'), /unknown_action/)
+  assert.throws(() => call('call', 'send', 'qq1/dev'), /simulation_only/)
   const spec = call(
     'subscriptions',
     'create',
@@ -68,6 +74,11 @@ test('real child processes share the service and acknowledge one event', async (
   assert.equal(pull(), null)
   call(...send, '--mention')
   const packet = pull()
+  const ref = ['--event', packet.event.eventId]
+  assert.equal(call('ls', ...ref).on, 'qq1/dev')
+  assert.throws(() => call('ls', 'qq1/me', ...ref), /origin_only/)
+  assert.equal(call('call', 'reply', ...ref, '--dry-run').on, 'qq1/dev')
+  assert.equal(call('call', 'send', 'qq1/dev', '--dry-run').action, 'blocked')
   assert.equal(spec.key, packet.event.key)
   assert.equal(
     call('reply', '--event', packet.event.eventId, '--dry-run').on,

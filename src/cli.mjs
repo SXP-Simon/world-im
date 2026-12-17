@@ -7,6 +7,7 @@ import { requireThat } from './event.mjs'
 
 // Named operands and flags, independent of the transport.
 const syntax = {
+  ls: ['on?', 'event'],
   'bots.list': ['', ''],
   'channels.list': ['', 'bot'],
   capabilities: ['on', 'event'],
@@ -25,7 +26,7 @@ const port = Number(portText)
 async function cli(argv) {
   if (!argv.length || argv[0] === '--help') {
     console.log(
-      'World IM · local simulation only\nworld demo [--json]  ·  offline, no token required\nworld serve  ·  local API, requires WORLD_TOKEN',
+      'World IM · local simulation only\nworld demo [--json]  ·  offline, no token required\nworld serve  ·  standalone local API, requires WORLD_TOKEN\nworld call reply --event <id> --dry-run\nworld call send <address> --dry-run',
     )
     for (const [k, [args, opts]] of Object.entries(syntax)) {
       console.log(
@@ -77,7 +78,11 @@ async function cli(argv) {
     'invalid_port',
   )
   requireThat(token && /^[A-Za-z0-9_-]{32,128}$/.test(token), 'set_world_token')
-  const head = argv.shift()
+  let head = argv.shift()
+  if (head === 'call') {
+    head = argv.shift()
+    requireThat(head === 'reply' || head === 'send', 'unknown_action')
+  }
   if (head === 'serve') {
     requireThat(!argv.length, 'invalid_arguments')
     const s = server(token)
@@ -100,9 +105,13 @@ async function cli(argv) {
     options,
     allowPositionals: true,
   })
-  requireThat(positionals.length === words(args).length, 'invalid_arguments')
+  requireThat(
+    positionals.length === words(args).length ||
+      (op === 'ls' && positionals.length === 0),
+    'invalid_arguments',
+  )
   const params = Object.fromEntries(
-    words(args).map((k, i) => [k, positionals[i]]),
+    words(args).map((k, i) => [k.replace(/\?$/, ''), positionals[i]]),
   )
   Object.assign(params, {
     on: v.on ?? params.on,
