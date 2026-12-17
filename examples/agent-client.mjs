@@ -5,6 +5,7 @@ import { once } from 'node:events'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import assert from 'node:assert/strict'
 
 // A host-controlled Session client, never a shell launched by model text.
@@ -23,32 +24,42 @@ export async function exercise(
   try {
     server.listen(0, '127.0.0.1')
     await once(server, 'listening')
-    async function invoke(...args) {
-      const { stdout } = await promisify(execFile)(
-        process.execPath,
-        [resolve(cli), 'im', 'hook', ...args],
-        {
-          cwd: home,
-          windowsHide: true,
-          timeout: 15000,
-          env: {
-            PATH: process.env.PATH,
-            SystemRoot: process.env.SystemRoot,
-            TEMP: home,
-            TMP: home,
-            HOME: home,
-            USERPROFILE: home,
-            PENGUIN_HOME: home,
-            PENGUIN_IM_PORT: String(server.address().port),
-            PENGUIN_IM_TOKEN: grant,
-          },
+    async function run(world, args) {
+      const port = String(server.address().port)
+      const command = world
+        ? [
+            fileURLToPath(new URL('../src/cli.mjs', import.meta.url)),
+            'hook',
+            ...args,
+            '--json',
+          ]
+        : [resolve(cli), 'im', 'hook', ...args]
+      const { stdout } = await promisify(execFile)(process.execPath, command, {
+        cwd: home,
+        windowsHide: true,
+        timeout: 15000,
+        env: {
+          PATH: process.env.PATH,
+          SystemRoot: process.env.SystemRoot,
+          TEMP: home,
+          TMP: home,
+          HOME: home,
+          USERPROFILE: home,
+          PENGUIN_HOME: home,
+          ...(world
+            ? { WORLD_HOOK_PORT: port, WORLD_HOOK_TOKEN: grant }
+            : { PENGUIN_IM_PORT: port, PENGUIN_IM_TOKEN: grant }),
         },
-      )
+      })
       return JSON.parse(stdout.trim().split('\n').at(-1))
     }
+    const invoke = (...args) => run(false, args)
+    const world = (...args) => run(true, args)
     const denied = async (...args) =>
       assert.rejects(invoke(...args), (err) => err.code === 1)
     const entries = await invoke('ls')
+    assert.deepEqual(await world('ls'), entries)
+    await assert.rejects(world('rotate', '--current'), /no_current_input/)
     assert.equal(entries.length, 1)
     assert.equal(entries[0].name, hook)
     await denied('ls', '--current')
@@ -57,13 +68,14 @@ export async function exercise(
     await task(async () => {
       try {
         const current = await invoke('ls', '--current')
+        assert.deepEqual(await world('ls', '--current'), current)
         assert.equal(current.scope, scope)
         assert.equal(current.hookId, entries[0].id)
         assert.equal(current.hookVersion, entries[0].version)
         assert.equal(current.sessionId, session)
         assert.ok(current.eventId)
         action = ['rotate', '--current', '--event', current.eventId]
-        const first = await invoke(...action)
+        const first = await world('rotate', '--current')
         assert.notEqual(first.session, session)
         assert.equal(first.version, current.hookVersion + 1)
         assert.deepEqual(await invoke(...action), first)
@@ -74,6 +86,8 @@ export async function exercise(
     if (error) throw error
     assert.ok(action, 'no active task')
     await denied(...action)
+    await assert.rejects(world('rotate', '--current'), /no_current_input/)
+    assert.deepEqual(await world('ls'), [])
     assert.deepEqual(await invoke('ls'), [])
   } finally {
     server.closeAllConnections()
