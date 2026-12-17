@@ -2,6 +2,9 @@ import { parseArgs } from 'node:util'
 import { id, requireThat } from './event.mjs'
 
 export const bindingHelp = [
+  'world binding ls --accounts | --account <alias>  (list rules or preview eligible groups)',
+  'world binding set <name> --scope <alias> --agent <id> --selection <hash> [--on mention] [--back origin|none] [--if-version <n>]',
+  'world binding set <name> (--pause|--resume) <scope-id> --if-version <n>',
   'world binding ls [--scope <path>] [--session <id>] [--messages|--status|--current]',
   'world binding set <name> --scope <path> [--scope-id <key>] --session <id> [--on mention|message|none] [--back origin|scope|none] [--emit final|each|none] [--split message|line] [--markdown] [--observe] [--share-context] [--if-version <n>]',
   'world binding set <name> --session <id> --if-version <n>  (change only the session)',
@@ -15,8 +18,20 @@ export const hookHelp = [
 ].join('\n')
 
 const syntax = {
-  ls: ['scope', 'session', 'messages', 'current', 'status'],
+  ls: [
+    'scope',
+    'session',
+    'messages',
+    'current',
+    'status',
+    'accounts',
+    'account',
+  ],
   set: [
+    'agent',
+    'selection',
+    'pause',
+    'resume',
     'scope',
     'scope-id',
     'session',
@@ -45,6 +60,7 @@ function version(raw) {
 export function hookRequest([op, ...args]) {
   requireThat(Object.hasOwn(syntax, op), 'unknown_hook_operation')
   const flags = [
+    'accounts',
     'json',
     'observe',
     'share-context',
@@ -72,7 +88,20 @@ export function hookRequest([op, ...args]) {
   const keys = tokens.filter((t) => t.kind === 'option').map((t) => t.name)
   requireThat(new Set(keys).size === keys.length, 'duplicate_option')
   const request = { op }
+  const only = (...allowed) =>
+    requireThat(
+      keys.every((k) => k === 'json' || allowed.includes(k)),
+      'unexpected_option',
+    )
+  const result = () => ({ request, json: !!v.json })
   if (op === 'ls') {
+    if (v.accounts || v.account !== undefined) {
+      requireThat(!positionals.length, 'invalid_arguments')
+      only(v.accounts ? 'accounts' : 'account')
+      request.op = 'account.ls'
+      if (!v.accounts) request.account = id(v.account)
+      return result()
+    }
     requireThat(
       positionals.length === 0 &&
         !(v.current && (v.messages || v.scope !== undefined)) &&
@@ -100,6 +129,30 @@ export function hookRequest([op, ...args]) {
     const n = version(v['if-version'])
     if (n !== undefined) request.version = n
     if (op === 'set') {
+      if (v.pause !== undefined || v.resume !== undefined) {
+        const action = v.pause !== undefined ? 'pause' : 'resume'
+        only(action, 'if-version')
+        requireThat(n !== undefined, 'version_required')
+        requireThat(/^[a-f0-9]{64}$/.test(v[action]), 'invalid_scope_id')
+        request.op = 'account.' + action
+        request.key = v[action]
+        return result()
+      }
+      if (v.agent !== undefined || v.selection !== undefined) {
+        only('scope', 'agent', 'selection', 'on', 'back', 'if-version')
+        requireThat(v.on === undefined || v.on === 'mention', 'invalid_on')
+        requireThat(
+          v.back === undefined || ['origin', 'none'].includes(v.back),
+          'invalid_back',
+        )
+        requireThat(/^[a-f0-9]{64}$/.test(v.selection), 'selection_required')
+        request.op = 'account.set'
+        request.account = id(v.scope)
+        request.agent = id(v.agent)
+        request.selection = v.selection
+        if (v.back !== undefined) request.back = v.back
+        return result()
+      }
       requireThat(v.session, 'session_required')
       request.session = id(v.session)
       if (v.scope === undefined) {
@@ -108,7 +161,7 @@ export function hookRequest([op, ...args]) {
           keys.every((k) => ['session', 'if-version', 'json'].includes(k)),
           'session_change_only',
         )
-        return { request, json: !!v.json }
+        return result()
       }
       requireThat(v.scope, 'scope_required')
       // Keep both parts together so an old host that only accepts paths
@@ -134,7 +187,7 @@ export function hookRequest([op, ...args]) {
       if (v['share-context']) request.shareContext = true
     } else requireThat(n !== undefined, 'version_required')
   }
-  return { request, json: !!v.json }
+  return result()
 }
 
 // A host credential is deliberately independent of the platform runtime.
@@ -160,19 +213,21 @@ export async function invokeHost(request, env = process.env) {
           request.on === 'none' ||
           request.back === 'scope' ||
           ['emit', 'split', 'markdown'].some((k) => Object.hasOwn(request, k))))
-    response = await fetch(
-      'http://127.0.0.1:' + port + (extended ? '/v2/hook' : '/v1/hook'),
-      {
-        method: 'POST',
-        headers: {
-          'content-type': 'application/json',
-          authorization: 'Bearer ' + token,
-        },
-        body: JSON.stringify(request),
-        signal: AbortSignal.timeout(30000),
-        redirect: 'error',
+    const path = request.op.startsWith('account.')
+      ? '/v3/hook'
+      : extended
+        ? '/v2/hook'
+        : '/v1/hook'
+    response = await fetch('http://127.0.0.1:' + port + path, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        authorization: 'Bearer ' + token,
       },
-    )
+      body: JSON.stringify(request),
+      signal: AbortSignal.timeout(30000),
+      redirect: 'error',
+    })
   } catch {
     throw Error('hook_host_unavailable')
   }

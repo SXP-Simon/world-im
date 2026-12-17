@@ -9,6 +9,66 @@ import { promisify } from 'node:util'
 import { hookRequest, invokeHost } from '../src/hook.mjs'
 
 const op = (line) => hookRequest(line.split(' ')).request
+test('account defaults require a reviewed set, a single agent and a stable scope id for exceptions', async (t) => {
+  const key = 'f'.repeat(64)
+  const edit = 'set team --scope fs --agent ema --selection ' + key
+  assert.deepEqual(op('ls --account fs'), { op: 'account.ls', account: 'fs' })
+  assert.deepEqual(op('ls --accounts'), { op: 'account.ls' })
+  assert.deepEqual(op(edit + ' --on mention --back origin'), {
+    op: 'account.set',
+    name: 'team',
+    account: 'fs',
+    agent: 'ema',
+    back: 'origin',
+    selection: key,
+  })
+  for (const action of ['pause', 'resume'])
+    assert.deepEqual(
+      op('set team --' + action + ' ' + key + ' --if-version 1'),
+      { op: 'account.' + action, key, name: 'team', version: 1 },
+    )
+  for (const invalid of [
+    'ls --accounts --account fs',
+    'ls --account fs --messages',
+    'ls --accounts --session s',
+    'set team --scope fs --agent ema',
+    'set team --pause abc --if-version 1',
+    'set team --pause ' + key,
+    'set team --resume ' + key + ' --pause ' + key + ' --if-version 1',
+    edit + ' --session s1',
+    edit + ' --share-context',
+    edit + ' --observe',
+    edit + ' --on message',
+    edit + ' --emit each',
+    edit + ' --back scope',
+    edit.replace(' fs ', ' fs/team '),
+  ])
+    assert.throws(() => op(invalid), invalid)
+  const paths = []
+  const srv = createServer((req, res) => {
+    paths.push(req.url)
+    res.writeHead(403)
+    res.end(JSON.stringify({ error: 'denied' }))
+  })
+  srv.listen(0, '127.0.0.1')
+  await once(srv, 'listening')
+  t.after(() => srv.close())
+  for (const cmd of [
+    edit,
+    'ls --account fs',
+    'set team --resume ' + key + ' --if-version 2',
+  ]) {
+    await assert.rejects(
+      invokeHost(op(cmd), {
+        WORLD_HOOK_PORT: String(srv.address().port),
+        WORLD_HOOK_TOKEN: 'a'.repeat(48),
+      }),
+      /denied/,
+    )
+  }
+  assert.deepEqual(paths, Array(3).fill('/v3/hook'))
+})
+
 test('independent output options never fall through to a legacy host', async (t) => {
   const line =
     'set daily --scope fs1/report --session s2 --on none --back scope --emit each --split line --markdown'
