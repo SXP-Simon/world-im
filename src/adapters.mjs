@@ -33,6 +33,7 @@ function lark({ header, event, schema }, account) {
   return {
     kind: m.chat_type === 'p2p' ? 'private' : 'group',
     peer: id(m.chat_id),
+    ...(m.thread_id ? { segments: ['thread', id(m.thread_id)] } : {}),
     sender: actor,
     messageId: id(m.message_id),
     self: actor === account.self,
@@ -90,7 +91,13 @@ function qq({ t, d }, { self }) {
     sender,
     messageId: id(d.id),
     self: sender === self,
-    mentioned,
+    mentioned:
+      mentioned ||
+      (!dm &&
+        Array.isArray(d.mentions) &&
+        d.mentions.some(
+          (x) => x?.is_you === true && typeof x.id === 'string' && x.id.trim(),
+        )),
     text: d.content,
   }
 }

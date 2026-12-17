@@ -16,22 +16,39 @@ export function digest(parts) {
   return createHash('sha256').update(JSON.stringify(parts)).digest('hex')
 }
 
-export function address({ platform, bot, kind, peer, topic = null }) {
-  requireThat(
-    ['qq', 'telegram', 'lark', 'discord'].includes(platform),
-    'invalid_platform',
-  )
+// The adapter supplies stable descendant IDs. Paths and display names never
+// participate in identity. Preserve the v1 five-tuple for existing channels.
+export function address(raw) {
+  const { platform, bot, kind, peer, topic = null, segments } = raw
+  id(platform)
+  requireThat(!('thread' in raw || 'thread_id' in raw), 'use_scope_segments')
   requireThat(['private', 'group'].includes(kind), 'invalid_kind')
   if (topic !== null) {
-    requireThat(platform === 'telegram' && kind === 'group', 'invalid_topic')
+    requireThat(
+      platform === 'telegram' && kind === 'group' && segments === undefined,
+      'invalid_topic',
+    )
     id(topic)
   }
-  return { platform, bot: id(bot), kind, peer: id(peer), topic }
+  const base = { platform, bot: id(bot), kind, peer: id(peer), topic }
+  if (segments === undefined) return base
+  requireThat(
+    Array.isArray(segments) && segments.length > 0 && segments.length <= 32,
+    'invalid_segments',
+  )
+  return { ...base, segments: Array.from(segments, id) }
 }
 
 export function channelKey(raw) {
   const a = address(raw)
-  return digest([a.platform, a.bot, a.kind, a.peer, a.topic])
+  return digest([
+    a.platform,
+    a.bot,
+    a.kind,
+    a.peer,
+    a.topic,
+    ...(a.segments ?? []),
+  ])
 }
 
 // An adapter delivers trusted metadata separately from untrusted message text.
@@ -58,7 +75,7 @@ export function message(raw) {
     'invalid_text',
   )
   return {
-    version: 1,
+    version: channel.segments ? 2 : 1,
     type: 'message.created',
     channel,
     key,
