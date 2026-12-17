@@ -1,6 +1,7 @@
 import { digest, id, channelKey, requireThat } from './event.mjs'
 import { capacity } from './recent.mjs'
 import { receiver } from './receiver.mjs'
+import { qqAccess } from './qq-access.mjs'
 
 // Local policy of this adapter, not a promise about QQ's account quota.
 const origin = Object.freeze({
@@ -124,7 +125,9 @@ export function qqReceiver(
     const peer = qqPeer(appId, kind, event.openid)
     return rows.find((x) => x.channel.kind === kind && x.channel.peer === peer)
   }
+  const access = qqAccess(rows, channels, source, now)
   const base = receiver(token, {
+    permissions: access.permissions,
     mode: enabled ? 'qq-origin-reply' : 'qq-read-only',
     now,
     rows,
@@ -139,9 +142,15 @@ export function qqReceiver(
   })
   return {
     ...base,
+    state(next) {
+      base.state(next)
+      access.state(next)
+    },
+    access: access.access,
+    permission: access.permission,
     receivesGroup(openid, mentioned = false) {
       const row = source({ kind: 'group', openid })
-      return Boolean(row && (row.receive === 'all' || mentioned === true))
+      return Boolean(row && (access.receive(row) || mentioned === true))
     },
     owns: (event) => source(event)?.exclusive === true,
     accept(event, send, read) {
@@ -152,7 +161,7 @@ export function qqReceiver(
         const full = kind === 'group' && event.full === true
         const mentioned =
           kind === 'group' && (!full || event.mentioned === true)
-        if (full && row.receive !== 'all' && !mentioned) return
+        if (full && !access.receive(row) && !mentioned) return
         const { messageId, senderOpenid, content } = event
         for (const field of [event.openid, messageId, senderOpenid])
           requireThat(
@@ -165,6 +174,7 @@ export function qqReceiver(
           kind === 'group' || senderOpenid === event.openid,
           'invalid_sender',
         )
+        access.remember(row, event.openid)
         const media =
           row.media && (kind === 'private' || mentioned) && event.media?.length
             ? event.media
