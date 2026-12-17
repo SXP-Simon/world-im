@@ -6,6 +6,9 @@ import { channelKey, digest, id, message, requireThat } from './event.mjs'
 export class Inbox {
   #subscriptions = new Map()
   #seen = new Map()
+  #epoch = randomUUID()
+  #positions = new Map()
+  #first = new Map()
   #now
   #ttl
   constructor({ now = Date.now, ttl = 60_000 } = {}) {
@@ -17,7 +20,7 @@ export class Inbox {
     this.#ttl = ttl
   }
 
-  subscribe({ subscription, consumer, channel, match }) {
+  subscribe({ subscription, consumer, channel, match, checkpoint = false }) {
     requireThat(match === 'message' || match === 'mention', 'invalid_match')
     const spec = {
       subscription: id(subscription),
@@ -35,13 +38,22 @@ export class Inbox {
       requireThat(this.#subscriptions.size < 64, 'subscription_limit')
       this.#subscriptions.set(subscription, { spec, pending: new Map() })
     }
-    return { ...spec }
+    return {
+      ...spec,
+      ...(checkpoint === true ? { cursor: this.#cursor(spec.key) } : {}),
+    }
+  }
+
+  #cursor(key) {
+    return { epoch: this.#epoch, seq: this.#positions.get(key) ?? 0 }
   }
 
   sweep() {
     const now = this.#now()
     for (const [key, until] of this.#seen)
       if (until <= now) this.#seen.delete(key)
+    for (const [key, entry] of this.#first)
+      if (entry.until <= now) this.#first.delete(key)
     for (const { pending } of this.#subscriptions.values()) {
       for (const [key, item] of pending)
         if (item.until <= now) pending.delete(key)
@@ -93,9 +105,18 @@ export class Inbox {
     if (!targets.length) return { status: 'no_new_delivery' }
     requireThat(this.#seen.size + targets.length <= 4096, 'capacity')
     const until = this.#now() + this.#ttl
+    // A second subscription or stronger mention evidence for the same event
+    // does not make the underlying message newer than a later Hook.
+    let first = this.#first.get(event.eventId)
+    if (!first) {
+      this.#positions.set(event.key, (this.#positions.get(event.key) ?? 0) + 1)
+      first = { cursor: this.#cursor(event.key), until }
+      this.#first.set(event.eventId, first)
+    }
     for (const { pending, packet, emit } of targets) {
       this.#seen.set(packet.deliveryId, until)
-      if (!emit) pending.set(packet.deliveryId, { packet, until })
+      if (!emit)
+        pending.set(packet.deliveryId, { packet, until, cursor: first.cursor })
     }
     for (const { emit } of targets) if (emit) emit(structuredClone(event))
     return { status: 'queued', count: targets.length, eventId: event.eventId }
@@ -133,8 +154,11 @@ export class Inbox {
   // authenticated control input must not wait behind a running model call.
   pending(subscription, consumer) {
     const packets = []
-    for (const { packet } of this.#queue(subscription, consumer).values()) {
-      packets.push(structuredClone(packet))
+    for (const { packet, cursor } of this.#queue(
+      subscription,
+      consumer,
+    ).values()) {
+      packets.push(structuredClone({ ...packet, cursor }))
       if (packets.length === 16) break
     }
     return packets

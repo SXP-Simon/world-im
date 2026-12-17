@@ -335,7 +335,11 @@ test('trusted original inputs use per-scope sender grants; preview cannot spend 
     [true, false, false],
   )
   assert.deepEqual(
-    { ...(await call('inbox.pull', spec)), replyAvailable: true },
+    {
+      ...(await call('inbox.pull', spec)),
+      replyAvailable: true,
+      cursor: entries[0].cursor,
+    },
     entries[0],
   )
   await assert.rejects(

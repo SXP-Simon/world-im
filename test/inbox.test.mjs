@@ -21,6 +21,34 @@ function prepare(options) {
   return box
 }
 
+test('per-scope checkpoints exclude backlog and duplicate copies, new epochs start fresh', () => {
+  const box = prepare()
+  const subscribe = (b, subscription = 'ask', peer = '7') =>
+    b.subscribe({
+      subscription,
+      consumer: 'agent',
+      channel: { ...channel, peer },
+      match: 'mention',
+      checkpoint: true,
+    }).cursor
+  const start = subscribe(box)
+  box.receive(event, 'all')
+  const cut = subscribe(box)
+  assert.equal(cut.seq, start.seq + 1)
+  assert.equal(subscribe(box, 'elsewhere', '8').seq, 0)
+  assert.deepEqual(subscribe(box, 'later'), cut)
+  box.receive(event, 'all')
+  box.receive({ ...event, messageId: 'after' }, 'all')
+  for (const name of ['ask', 'later']) {
+    const [a, b] = box.pending(name, 'agent')
+    assert.deepEqual(a.cursor, cut)
+    assert.equal(b.cursor.seq, cut.seq + 1)
+    assert.equal(b.cursor.epoch, cut.epoch)
+    assert.equal(box.pull(name, 'agent').cursor, undefined)
+  }
+  assert.notEqual(subscribe(prepare()).epoch, cut.epoch)
+})
+
 for (const first of [true, false])
   for (const scope of ['all', 'mention']) {
     test('one mention regardless of order ' + first + ' scope ' + scope, () => {
