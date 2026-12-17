@@ -15,7 +15,20 @@ function resources(appId, channels, alias) {
     'invalid_channels',
   )
   const rows = channels.map(
-    ({ name, kind, peer, reply, receive, media, recent }) => {
+    ({
+      name,
+      kind,
+      peer,
+      reply,
+      receive,
+      media,
+      recent,
+      exclusive = reply !== undefined,
+    }) => {
+      requireThat(
+        typeof exclusive === 'boolean' && (exclusive || reply === undefined),
+        'invalid_exclusive',
+      )
       requireThat(
         receive === undefined ||
           (kind === 'group' && ['all', 'mention'].includes(receive)),
@@ -31,6 +44,7 @@ function resources(appId, channels, alias) {
       return {
         on: id(alias) + '/' + id(name),
         recent: capacity(recent),
+        exclusive,
         channel,
         key,
         events: receive === 'all' ? ['mention', 'message'] : [match],
@@ -318,7 +332,7 @@ export function qqReceiver(
       const row = source({ kind: 'group', openid })
       return Boolean(row && (row.receive === 'all' || mentioned === true))
     },
-    owns: (event) => Boolean(source(event)?.reply),
+    owns: (event) => source(event)?.exclusive === true,
     state(next) {
       requireThat(
         ['connecting', 'ready', 'interrupted', 'idle'].includes(next),

@@ -361,6 +361,41 @@ test('trusted original inputs use per-scope sender grants; preview cannot spend 
   await assert.rejects(call('inbox.pending', spec), /no_access/)
 })
 
+test('exclusive collection claims only the selected peer and grants no reply authority', async (t) => {
+  const group = { ...channels[0], exclusive: true }
+  const { host, call } = await start(t, [group, channels[1]])
+  assert.equal(host.owns(event), true)
+  assert.equal(host.owns({ ...event, kind: 'c2c' }), false)
+  assert.equal(host.owns({ ...event, openid: 'other' }), false)
+  assert.equal((await call('ls', { on: spec.on })).exclusive, true)
+  assert.deepEqual((await call('ls', { on: spec.on })).actions, [])
+  host.state('ready')
+  await call('subscriptions.create', spec)
+  host.accept(event, async () => assert.fail('reply'))
+  const [pending] = await call('inbox.pending', spec)
+  assert.equal(pending.replyAvailable, false)
+  assert.equal(pending.event.text, 'hello')
+  await assert.rejects(
+    call('reply', {
+      ...spec,
+      deliveryId: pending.deliveryId,
+      eventId: pending.event.eventId,
+      text: 'no',
+    }),
+    /read_only/,
+  )
+  for (const exclusive of [false, 'true']) {
+    assert.throws(
+      () =>
+        qqReceiver(token, {
+          appId,
+          channels: [{ ...group, reply: spec, exclusive }],
+        }),
+      /invalid_exclusive/,
+    )
+  }
+})
+
 test('exclusive replies bind queue head, subscription, actor and original callback', async (t) => {
   let clock = 0
   const { host, call } = await start(
