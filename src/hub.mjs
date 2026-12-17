@@ -51,6 +51,7 @@ export function hub(token, sources) {
       let owner
       if (
         action === 'ls' ||
+        action === 'permissions' ||
         action === 'send' ||
         action === 'subscriptions.create'
       ) {

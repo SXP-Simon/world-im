@@ -14,7 +14,7 @@ import { wantsMessages } from './recent.mjs'
 // Named operands and flags, independent of the transport.
 const syntax = {
   status: ['', ''],
-  ls: ['on?', 'event messages limit since scope-id source'],
+  ls: ['on?', 'event messages limit since scope-id source permissions'],
   watch: ['on', 'event once'],
   'bots.list': ['', ''],
   'channels.list': ['', 'bot'],
@@ -41,6 +41,7 @@ const flags = new Set([
   'json',
   'once',
   'messages',
+  'permissions',
 ])
 const words = (s) => s.split(' ').filter(Boolean)
 const { WORLD_TOKEN: token, WORLD_PORT: portText = '17473' } = process.env
@@ -51,6 +52,9 @@ async function cli(argv) {
   if (argv.includes('--current')) return currentCLI(argv)
   if (!argv.length || argv[0] === '--help') {
     console.log('World · ls / watch / call / binding\n' + bindingHelp)
+    console.log(
+      'world ls <scope> --permissions --scope-id <key>  ·  refresh platform permissions',
+    )
     console.log(
       'Existing world hook commands remain available. See world hook --help.',
     )
@@ -216,6 +220,18 @@ async function cli(argv) {
       })
     }
     wantsMessages(params)
+    if (v.permissions) {
+      requireThat(
+        params.on &&
+          typeof params.scopeId === 'string' &&
+          /^[a-f0-9]{64}$/.test(params.scopeId) &&
+          !v.messages &&
+          v.event === undefined &&
+          v.source === undefined,
+        'invalid_permission_query',
+      )
+      params = { on: params.on, scopeId: params.scopeId }
+    }
   }
   if (op === 'media.read') {
     requireThat(
@@ -287,7 +303,12 @@ async function cli(argv) {
   const controller = new AbortController()
   const deadline = setTimeout(
     () => controller.abort(),
-    op === 'media.read' || params.source === 'platform' ? 30000 : 5000,
+    op === 'media.read' ||
+      params.source === 'platform' ||
+      v.permissions ||
+      (op === 'send' && v.live)
+      ? 30000
+      : 5000,
   ).unref()
   const response = await fetch('http://127.0.0.1:' + port + '/v1', {
     method: 'POST',
@@ -295,7 +316,10 @@ async function cli(argv) {
       'content-type': 'application/json',
       authorization: 'Bearer ' + token,
     },
-    body: JSON.stringify({ action: op, params }),
+    body: JSON.stringify({
+      action: v.permissions ? 'permissions' : op,
+      params,
+    }),
     signal: controller.signal,
     redirect: 'error',
   })
@@ -336,6 +360,16 @@ async function cli(argv) {
   const result = await response.json()
   clearTimeout(deadline)
   requireThat(response.ok, result.error || 'service_error')
+  if (v.permissions)
+    requireThat(
+      result.simulated === false &&
+        result.data?.scopeId === params.scopeId &&
+        result.data?.on === params.on &&
+        ['allowed', 'denied', 'unknown'].includes(
+          result.data?.permissions?.proactive,
+        ),
+      'permission_unconfirmed',
+    )
   if (
     params.messages &&
     (params.scopeId !== undefined || params.source !== undefined)

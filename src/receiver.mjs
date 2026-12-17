@@ -11,7 +11,15 @@ import { operatorServer } from './server.mjs'
 // platform handles. Only this local runtime can issue and consume receipts.
 export function receiver(
   token,
-  { rows, mode, validateSubscription, dispatch, readHistory, now = Date.now },
+  {
+    rows,
+    mode,
+    validateSubscription,
+    dispatch,
+    readHistory,
+    permissions,
+    now = Date.now,
+  },
 ) {
   const enabled = rows.some((row) => row.reply)
   const output = outbound(now)
@@ -160,6 +168,24 @@ export function receiver(
             now,
             p,
           )
+        case 'permissions': {
+          requireThat(
+            typeof permissions === 'function',
+            'permission_unavailable',
+          )
+          requireThat(connection === 'ready', 'not_ready')
+          const { on, scopeId, ...other } = p
+          const row = target(on)
+          requireThat(
+            row.key === scopeId && !Object.keys(other).length,
+            'scope_mismatch',
+          )
+          const started = epoch
+          return Promise.resolve(permissions(row)).then((snapshot) => {
+            requireThat(started === epoch, 'not_ready')
+            return { on, scopeId, permissions: snapshot }
+          })
+        }
         case 'send':
           requireThat(typeof dispatch === 'function', 'read_only')
           requireThat(connection === 'ready', 'not_ready')
