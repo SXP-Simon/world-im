@@ -1,10 +1,17 @@
 # World IM
 
-查看[四个命令、输入输出挂载与验收场景](ARCHITECTURE.md)。设计示例与已验证的运行条件分开列出。
+[架构与操作路径](ARCHITECTURE.md) · [Scope 与平台动作](SCOPES.md) · [Penguin 宿主管理](https://github.com/SXP-Simon/penguin-harness/blob/feat/world-receiver/plugins/world-receiver/HOST.md) · [QQ 双群实测](https://github.com/SXP-Simon/penguin-harness/blob/feat/world-receiver/plugins/world-receiver/AGENT-BENCH.md)
 
-**先读 [Scope 与消息接口](SCOPES.md)**，可直接复跑多层寻址、最近消息、多个 Session 共用同一来源和受限 CLI 切换。[双群真机记录](https://github.com/SXP-Simon/penguin-harness/blob/feat/world-receiver/plugins/world-receiver/HOOK-BENCH.md) 单独记录 QQ 官方网关行为。
+| 操作 | 用途 |
+| --- | --- |
+| `world ls` | 浏览消息位置、能力、子话题和获准的最近消息 |
+| `world watch` | 临时监听当前可见事件，进程退出时结束 |
+| `world call` | 按平台和原事件资格执行回复、媒体读取、独立发送或扩展动作 |
+| `world binding ls / set / rm` | 由当前宿主查询、保存或解除消息位置与会话的长期绑定 |
 
-面向人、脚本与 Agent 的命令行界面。通过 `ls` 发现资源（Resource），用 `watch` 监听事件（Event），用 `call` 调用动作（Action）。支持 Penguin 托管 QQ 收件与逐会话开启的原消息回复，也可离线回放。
+Session 由宿主管理。Penguin 提供 `penguin session create` 和 `penguin session ls`，既可先选群，也可先建会话。原 `world hook` 继续可用。没有宿主时前三个入口仍可独立使用。以下 `world` 等价于 `node src/cli.mjs`。无需账号的最短路径是 `node src/cli.mjs demo`。
+
+真实接入按配置启用。QQ 已用双群对照。飞书使用[原 SDK 配合模拟网络](https://github.com/SXP-Simon/penguin-harness/blob/feat/world-receiver/plugins/world-receiver/FEISHU.md)，验证文本、话题、回复、独立发送和原消息表情。以下离线夹具与实接适配器分开计数。
 
 ## 先检查接收模式
 
@@ -49,7 +56,7 @@ node src/cli.mjs ls qq/dev
 node src/cli.mjs watch qq/dev --event mention --once --json
 ```
 
-- `mode=qq-read-only` 只接收已配置的私聊和群点名。群可监听 mention，私聊可监听 message。命名订阅仍用下文的 create、pull 和 ack。请将示例地址换成实际授权别名。没有注入、回放、下载或发信入口。不提供按事件查询回复资格。
+- `mode=qq-read-only` 关闭原消息回发。群默认只监听点名，开启全量后可监听 message，私聊按 message 接入。媒体另行授权。多个平台合用一个端口时按 status 中的 adapters 分开看。
 - `connection` 可能为 idle、connecting、ready、interrupted。收到断线提示请重新核对连接状态。重连期间可能丢消息，未过期投递保留至确认。停用原绑定会清空收件箱和订阅。
 - `queued` 统计产生至少一次投递的入站事件次数，非当前队列长度。`rejected` 统计已选范围内的解析或容量失败。`gaps` 统计中断次数。这些数字只反映本次运行时收到的事件。
 - `mode=simulation` 是下文的本地演练模式，允许注入合成消息及预演回复。`world serve` 只启动此模式。请勿在同一端口重复启动服务。
@@ -73,11 +80,11 @@ if ($d) {
 | 场景 | 接口 | 本轮行为 |
 | --- | --- | --- |
 | 发现账号、资源、权限 | `ls`、`ls qq1`、`ls qq1/dev`、`ls --event ID` | 可发现的模拟资源、事件范围、动作及限制。动作存在仍需核权 |
-| 临时观察 | `watch qq1/dev --event mention --json` | 只输出连接后的事件，每行一个 v1 Event。就绪信息写入 stderr，`--once` 收到首条即退出 |
+| 临时观察 | `watch qq1/dev --event mention --json` | 只输出连接后的事件，每行一个 Event。就绪信息写入 stderr，`--once` 收到首条即退出 |
 | 要求显式确认 | `subscriptions create` → `inbox pull` → `inbox ack` | 每个消费者持有自己的订阅。pull 返回带订阅信息的 [Delivery](contract/README.md)，交给 Trigger 的是这份投递 |
-| 调用能力 | `call reply --event ID --dry-run`、`call send qq1/dev --dry-run` | 原处回复和主动发送分别判断。只接受这两个预演动作，不能透传任意命令 |
+| 调用能力 | `call reply --event ID --dry-run`、`call send qq1/dev --dry-run` | 原处回复和主动发送分别判断。此处展示两个预演动作。实际动作以目标能力为准 |
 
-监听不会取走命名订阅的消息。`watch` 默认请求 message，只有点名权限的地址需显式指定 `--event mention`。收到 `receiver_unavailable` 时检查宿主和端口。收到 `watch_disconnected` 时按存在缺口处理。临时流没有补读，完整卸载后内存状态会丢失。
+监听不会取走命名订阅的消息。`watch` 省略过滤时按范围可见性选择，明确点名可用 `--event mention`。收到 `receiver_unavailable` 时检查宿主和端口。收到 `watch_disconnected` 时按存在缺口处理。临时流没有补读，完整卸载后内存状态会丢失。
 
 ## 先运行一遍
 

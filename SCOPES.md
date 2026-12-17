@@ -1,6 +1,6 @@
 # World 的 Scope 和消息接口
 
-操作者从路径发现资源，用稳定来源标识判断两次访问是否仍是同一处。World 管理平台能力与原始事件。由 [Penguin Hook](https://github.com/SXP-Simon/penguin-harness/blob/feat/world-trigger/plugins/world-trigger/IM-HOOK.md) 把来源挂到 Session，由 [QQ Receiver](https://github.com/SXP-Simon/penguin-harness/blob/feat/world-receiver/plugins/world-receiver/QQ.md) 持有连接。当前三个 Draft 配套使用，旧版 Trigger 的一次性命令仍然保留。
+操作者从路径发现资源，用稳定来源标识判断两次访问是否仍是同一处。World 管理平台能力与原始事件。由 [Penguin Hook](https://github.com/SXP-Simon/penguin-harness/blob/feat/world-trigger/plugins/world-trigger/IM-HOOK.md) 把来源挂到 Session，通过 [Receiver](https://github.com/SXP-Simon/penguin-harness/blob/feat/world-receiver/plugins/world-receiver/HOST.md) 托管平台连接。当前三个 Draft 配套使用，旧版 Trigger 的一次性命令仍然保留。
 
 ## 离线走一遍
 
@@ -29,7 +29,7 @@ world call send qq1/dev --dry-run
 
 模拟账号名 lark1 相当于设计样例中的 fs1。支持最多 64 个路径段，逐段校验，精确匹配。默认不递归。平台、机器人身份、范围种类、目标和下级标识参与稳定键计算，不能直接用昵称或路径作键。保留旧版 Telegram 话题字段及 v1 标识，任意下级使用 v2 segments。
 
-## 三个入口
+## 浏览、监听和操作
 
 | 命令 | 行为 |
 | --- | --- |
@@ -49,6 +49,14 @@ world call send qq1/dev --dry-run
 world call reply --event <id> --subscription <name> --consumer <owner> --delivery <receipt> --live
 world call media.read --event <id> --subscription <name> --consumer <owner> --delivery <receipt>
 ```
+
+## 先确认用途再操作
+
+`world binding` 只管理持久关联，使用 `WORLD_HOOK_PORT` 和 `WORLD_HOOK_TOKEN`。它们与平台端口、凭据分离。`world binding ls --status` 不读取消息。完整创建、更换会话和受限当前事件操作见[消息绑定指南](https://github.com/SXP-Simon/penguin-harness/blob/feat/world-trigger/plugins/world-trigger/IM-HOOK.md)。
+
+已单独授权的飞书群可使用 `world call send fs1/report --scope-id <key> --request-id <本次请求编号> --live`。正文从标准输入提供，可加 `--markdown`。每次新发送使用新的请求编号，超时后先核实实际结果。不要用改编号的方式重试。运行时的防重窗口有限且不会跨重启保留。Hook 执行器另有持久记录。QQ 接入未开放独立发送。
+
+原事件操作先查 `world ls fs1/team/thread/42 --event <id>`。支持 `reaction.add` 时仅可选择已登记值。回执和选择值均须有效。操作者示例与 SDK 网络边界见[飞书适配](https://github.com/SXP-Simon/penguin-harness/blob/feat/world-receiver/plugins/world-receiver/FEISHU.md)。平台参数、事件编号或同一选项重复传入时，CLI 拒绝执行。
 
 ## 给执行器的约定
 
