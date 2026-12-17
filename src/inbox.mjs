@@ -67,12 +67,13 @@ export class Inbox {
     return () => this.#subscriptions.delete(handle)
   }
 
-  receive(raw, scope) {
+  receive(raw, scope, admitted) {
     this.sweep()
     const event = message(raw)
     if (event.self) return { status: 'self' }
     if (scope !== 'all' && !(scope === 'mention' && event.mentioned))
       return { status: 'outside_scope' }
+    admitted?.(event)
     const targets = []
     for (const { spec, pending, emit } of this.#subscriptions.values()) {
       if (

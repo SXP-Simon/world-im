@@ -2,6 +2,7 @@ import { channelKey, requireThat } from './event.mjs'
 import { scopes } from './scopes.mjs'
 import { replay } from './replay.mjs'
 import { Inbox } from './inbox.mjs'
+import { Recent, wantsMessages } from './recent.mjs'
 
 // Synthetic accounts only. Values are explicit policy examples, not platform defaults.
 export const examples = [
@@ -91,11 +92,20 @@ export const examples = [
     topic,
     ...(segments ? { segments } : {}),
   }
-  return { alias, on: alias, channel, key: channelKey(channel), receive, send }
+  return {
+    alias,
+    on: alias,
+    channel,
+    key: channelKey(channel),
+    receive,
+    send,
+    recent: 32,
+  }
 })
 
 export class Simulator {
-  #tree = scopes(examples, ({ on, receive, channel }) => ({
+  #tree = scopes(examples, ({ on, receive, channel, recent }) => ({
+    recent,
     events:
       channel.kind === 'private'
         ? ['message']
@@ -107,14 +117,17 @@ export class Simulator {
     ...this.run('capabilities', { on }),
   }))
   #box
+  #recent
   #origins = new Map()
   #now
   constructor(now = Date.now) {
     this.#box = new Inbox({ now })
+    this.#recent = new Recent(now)
     this.#now = now
   }
   sweep() {
     this.#box.sweep()
+    this.#recent.sweep()
     for (const [eventId, entry] of this.#origins) {
       if (entry.until <= this.#now()) this.#origins.delete(eventId)
     }
@@ -133,6 +146,7 @@ export class Simulator {
       case 'status':
         return { mode: 'simulation', connection: 'offline' }
       case 'ls': {
+        if (wantsMessages(params)) return this.#recent.list(target(), params)
         if (eventId !== undefined) {
           requireThat(on === undefined, 'origin_only')
           const origin = this.#origins.get(eventId)
@@ -188,10 +202,11 @@ export class Simulator {
           ...replay(target().channel, params.frame),
         })
       case 'demo.inject': {
-        const { channel, key, receive, alias } = target()
+        const { channel, key, receive, alias, recent } = target()
         const result = this.#box.receive(
           { ...params, channel, original: false },
           receive,
+          (e) => this.#recent.record(e, recent),
         )
         if (result.eventId && !this.#origins.has(result.eventId)) {
           this.#origins.set(result.eventId, {

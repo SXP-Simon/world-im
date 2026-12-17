@@ -1,6 +1,7 @@
 import { scopes } from './scopes.mjs'
 import { digest, id, channelKey, requireThat } from './event.mjs'
 import { Inbox } from './inbox.mjs'
+import { Recent, capacity, wantsMessages } from './recent.mjs'
 import { operatorServer } from './server.mjs'
 
 // No catalog of raw openids or credential copies.
@@ -13,47 +14,50 @@ function resources(appId, channels, alias) {
     Array.isArray(channels) && channels.length > 0 && channels.length <= 64,
     'invalid_channels',
   )
-  const rows = channels.map(({ name, kind, peer, reply, receive, media }) => {
-    requireThat(
-      receive === undefined ||
-        (kind === 'group' && ['all', 'mention'].includes(receive)),
-      'invalid_receive',
-    )
-    requireThat(
-      typeof peer === 'string' && /^[a-f0-9]{64}$/.test(peer),
-      'invalid_peer',
-    )
-    const channel = { platform: 'qq', bot, kind, peer, topic: null }
-    const key = channelKey(channel)
-    const match = kind === 'group' ? 'mention' : 'message'
-    return {
-      on: id(alias) + '/' + id(name),
-      channel,
-      key,
-      events: receive === 'all' ? ['mention', 'message'] : [match],
-      actions: [
-        ...(reply === undefined ? [] : ['reply']),
-        ...(media === undefined ? [] : ['media.read']),
-      ],
-      ...(media === undefined
-        ? {}
-        : {
-            media: {
-              subscription: id(media.subscription),
-              consumer: id(media.consumer),
-            },
-          }),
-      ...(reply === undefined
-        ? {}
-        : {
-            reply: {
-              subscription: id(reply.subscription),
-              consumer: id(reply.consumer),
-            },
-          }),
-      receive: receive ?? match,
-    }
-  })
+  const rows = channels.map(
+    ({ name, kind, peer, reply, receive, media, recent }) => {
+      requireThat(
+        receive === undefined ||
+          (kind === 'group' && ['all', 'mention'].includes(receive)),
+        'invalid_receive',
+      )
+      requireThat(
+        typeof peer === 'string' && /^[a-f0-9]{64}$/.test(peer),
+        'invalid_peer',
+      )
+      const channel = { platform: 'qq', bot, kind, peer, topic: null }
+      const key = channelKey(channel)
+      const match = kind === 'group' ? 'mention' : 'message'
+      return {
+        on: id(alias) + '/' + id(name),
+        recent: capacity(recent),
+        channel,
+        key,
+        events: receive === 'all' ? ['mention', 'message'] : [match],
+        actions: [
+          ...(reply === undefined ? [] : ['reply']),
+          ...(media === undefined ? [] : ['media.read']),
+        ],
+        ...(media === undefined
+          ? {}
+          : {
+              media: {
+                subscription: id(media.subscription),
+                consumer: id(media.consumer),
+              },
+            }),
+        ...(reply === undefined
+          ? {}
+          : {
+              reply: {
+                subscription: id(reply.subscription),
+                consumer: id(reply.consumer),
+              },
+            }),
+        receive: receive ?? match,
+      }
+    },
+  )
   for (const k of ['on', 'key'])
     requireThat(
       new Set(rows.map((row) => row[k])).size === rows.length,
@@ -85,6 +89,7 @@ export function qqReceiver(
   )
   const enabled = rows.some((row) => row.reply)
   let inbox = new Inbox({ now })
+  const recent = new Recent(now)
   const permits = new Map()
   const readers = new Map()
   const observed = new Set()
@@ -94,6 +99,7 @@ export function qqReceiver(
       : row
   function sweep() {
     inbox.sweep()
+    recent.sweep()
     for (const [key, entry] of readers)
       if (entry.until <= now()) readers.delete(key)
     for (const [key, entry] of permits)
@@ -218,6 +224,7 @@ export function qqReceiver(
         case 'media.read':
           return readMedia(p)
         case 'ls':
+          if (wantsMessages(p)) return recent.list(target(p.on), p)
           requireThat(p.eventId === undefined, 'read_only')
           if (p.on === rows[0].channel.bot) return rows.map(describe)
           return tree.list(p.on)
@@ -270,6 +277,7 @@ export function qqReceiver(
       }
       if (next === 'idle') {
         inbox = new Inbox({ now })
+        recent.clear()
         permits.clear()
         readers.clear()
         observed.clear()
@@ -320,6 +328,7 @@ export function qqReceiver(
             ...(media ? { media } : {}),
           },
           kind === 'group' ? row.receive : 'all',
+          (e) => recent.record(e, row.recent),
         )
         if (result.status === 'queued') {
           queued++

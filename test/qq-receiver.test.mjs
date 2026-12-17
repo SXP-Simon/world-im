@@ -256,6 +256,46 @@ async function start(t, scope = channels, now) {
   }
   return { host, call }
 }
+test('recent messages need opt-in and respect scope, count, expiry, disconnect and evidence boundaries', async (t) => {
+  let now = 5
+  const { host, call } = await start(
+    t,
+    [{ ...channels[0], recent: 2 }, channels[1]],
+    () => now,
+  )
+  const ls = (on = 'qq/group', flags = {}) =>
+    call('ls', { on, messages: true, ...flags })
+  host.state('ready')
+  await assert.rejects(ls('qq/private'), /recent_disabled/)
+  host.accept({ ...event, full: true, mentioned: false })
+  assert.deepEqual((await ls()).messages, [])
+  for (const id of ['a', 'b', 'c', 'c']) {
+    host.accept({ ...event, messageId: id, content: id, original: true })
+    now += 600
+  }
+  const view = await ls()
+  assert.equal(view.coverage, 'mention')
+  assert.equal(view.complete, false)
+  assert.deepEqual(
+    view.messages.map((x) => x.text),
+    ['b', 'c'],
+  )
+  assert.deepEqual(Object.keys(view.messages[0]).sort(), [
+    'at',
+    'eventId',
+    'mentioned',
+    'sender',
+    'text',
+  ])
+  assert.equal((await ls(undefined, { limit: 1 })).messages[0].text, 'c')
+  assert.equal((await ls(undefined, { since: '1s' })).messages.length, 0)
+  now += 3600000
+  assert.deepEqual((await ls()).messages, [])
+  host.accept(event)
+  assert.equal((await ls()).messages.length, 1)
+  host.state('idle')
+  assert.deepEqual((await ls()).messages, [])
+})
 test('trusted original inputs use per-scope sender grants; preview cannot spend the head', async (t) => {
   const key = channelKey({
     platform: 'qq',

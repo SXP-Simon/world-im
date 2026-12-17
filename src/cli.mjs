@@ -10,7 +10,7 @@ import { requireThat } from './event.mjs'
 // Named operands and flags, independent of the transport.
 const syntax = {
   status: ['', ''],
-  ls: ['on?', 'event'],
+  ls: ['on?', 'event messages limit since'],
   watch: ['on', 'event once'],
   'bots.list': ['', ''],
   'channels.list': ['', 'bot'],
@@ -24,7 +24,15 @@ const syntax = {
   reply: ['', 'event dry-run live subscription consumer delivery'],
   send: ['on', 'dry-run'],
 }
-const flags = new Set(['mention', 'self', 'dry-run', 'live', 'json', 'once'])
+const flags = new Set([
+  'mention',
+  'self',
+  'dry-run',
+  'live',
+  'json',
+  'once',
+  'messages',
+])
 const words = (s) => s.split(' ').filter(Boolean)
 const { WORLD_TOKEN: token, WORLD_PORT: portText = '17473' } = process.env
 const port = Number(portText)
@@ -102,6 +110,17 @@ async function cli(argv) {
   const op = Object.hasOwn(syntax, head) ? head : head + '.' + argv.shift()
   requireThat(Object.hasOwn(syntax, op), 'unknown_command')
   const [args, opts] = syntax[op]
+  // Also accept the compact form `ls scope --messages 20`.
+  if (op === 'ls') {
+    const i = argv.indexOf('--messages')
+    if (i >= 0 && /^[0-9]+$/.test(argv[i + 1])) {
+      requireThat(
+        !argv.some((x) => x === '--limit' || x.startsWith('--limit=')),
+        'duplicate_limit',
+      )
+      argv.splice(i + 1, 0, '--limit')
+    }
+  }
   const options = Object.fromEntries(
     [...words(opts), 'json'].map((k) => [
       k,
@@ -141,6 +160,22 @@ async function cli(argv) {
     self: !!v.self,
     dryRun: !!v['dry-run'],
   })
+  if (op === 'ls') {
+    requireThat(
+      v.messages || (!Object.hasOwn(v, 'limit') && !Object.hasOwn(v, 'since')),
+      'messages_required',
+    )
+    if (v.messages) {
+      requireThat(params.on && v.event === undefined, 'messages_scope_required')
+      if (v.limit !== undefined)
+        requireThat(/^[1-9][0-9]{0,2}$/.test(v.limit), 'invalid_limit')
+      Object.assign(params, {
+        messages: true,
+        limit: v.limit === undefined ? undefined : Number(v.limit),
+        since: v.since,
+      })
+    }
+  }
   if (op === 'media.read') {
     requireThat(
       v.consumer && v.subscription && v.delivery && v.event,

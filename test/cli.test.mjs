@@ -87,6 +87,35 @@ test('real child processes share the service and acknowledge one event', async (
   assert.equal(pull(), null)
   call(...send, '--mention')
   const packet = pull()
+  const recent = call(
+    'ls',
+    'qq1/dev',
+    '--messages',
+    '--limit',
+    '20',
+    '--since',
+    '1h',
+  )
+  assert.equal(recent.messages.length, 1)
+  assert.equal(recent.messages[0].mentioned, true)
+  assert.equal(recent.messages[0].eventId, packet.event.eventId)
+  assert.equal(recent.complete, false)
+  assert.deepEqual(call('ls', 'qq1/dev', '--messages', '20'), recent)
+  assert.deepEqual(call('ls', 'qq1/me', '--messages').messages, [])
+  assert.throws(() => call('ls', 'qq1', '--messages'), /container_only/)
+  assert.throws(() => call('ls', 'qq1/me', '--limit', '1'), /messages_required/)
+  assert.throws(
+    () => call('ls', 'qq1/me', '--messages', '--since', '2h'),
+    /invalid_since/,
+  )
+  assert.throws(
+    () => call('ls', 'qq1/me', '--messages', '--limit', '0'),
+    /invalid_limit/,
+  )
+  assert.throws(
+    () => call('ls', 'qq1/me', '--messages', '--event', 'x'),
+    /messages_scope_required/,
+  )
   const ref = ['--event', packet.event.eventId]
   assert.equal(call('ls', ...ref).on, 'qq1/dev')
   assert.throws(() => call('ls', 'qq1/me', ...ref), /origin_only/)
