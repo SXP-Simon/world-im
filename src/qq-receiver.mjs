@@ -277,6 +277,17 @@ export function qqReceiver(
             requireThat(p.match === 'mention', 'reply_requires_mention')
           return inbox.subscribe({ ...p, channel: selected(p) })
         }
+        case 'subscriptions.release': {
+          const done = inbox.release(p)
+          for (const table of [readers, permits])
+            for (const [eventId, entry] of table)
+              if (
+                entry.subscription === p.subscription &&
+                entry.consumer === p.consumer
+              )
+                table.delete(eventId)
+          return done
+        }
         case 'inbox.pull':
           return inbox.pull(p.subscription, p.consumer)
         case 'inbox.pending':

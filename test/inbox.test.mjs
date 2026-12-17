@@ -49,6 +49,42 @@ test('per-scope checkpoints exclude backlog and duplicate copies, new epochs sta
   assert.notEqual(subscribe(prepare()).epoch, cut.epoch)
 })
 
+test('retiring one worker feed never removes a manual subscription or a sibling feed', () => {
+  let now = 0
+  const box = prepare({ now: () => now })
+  const sub = {
+    subscription: 'worker',
+    consumer: 'agent',
+    channel,
+    match: 'mention',
+    lease: 'worker_1',
+  }
+  const lease = box.subscribe(sub)
+  assert.throws(
+    () => box.subscribe({ ...sub, subscription: 'ask' }),
+    /conflict/,
+  )
+  assert.throws(() => box.release({ ...lease, lease: 'another' }), /no_access/)
+  assert.throws(
+    () => box.release({ ...lease, subscription: 'ask' }),
+    /no_access/,
+  )
+  assert.throws(() => box.release({ ...lease, key: 'another' }), /no_access/)
+  box.receive(event, 'all')
+  assert.deepEqual(box.release(lease), { released: 'worker' })
+  assert.throws(() => box.pending('worker', 'agent'), /no_access/)
+  assert.ok(box.pull('ask', 'agent'))
+  for (let i = 0; i < 63; i++) box.subscribe({ ...sub, subscription: 'w' + i })
+  now += 45000
+  box.subscribe({ ...sub, subscription: 'w0' })
+  now += 15000
+  assert.deepEqual(box.pending('w0', 'agent'), [])
+  assert.throws(() => box.pending('w1', 'agent'), /no_access/)
+  box.subscribe(sub)
+  box.receive({ ...event, messageId: 'after' }, 'all')
+  assert.equal(box.pull('ask', 'agent').event.messageId, 'after')
+})
+
 for (const first of [true, false])
   for (const scope of ['all', 'mention']) {
     test('one mention regardless of order ' + first + ' scope ' + scope, () => {

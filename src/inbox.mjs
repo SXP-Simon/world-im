@@ -20,7 +20,16 @@ export class Inbox {
     this.#ttl = ttl
   }
 
-  subscribe({ subscription, consumer, channel, match, checkpoint = false }) {
+  subscribe({
+    subscription,
+    consumer,
+    channel,
+    match,
+    checkpoint = false,
+    lease,
+  }) {
+    this.sweep()
+    if (lease !== undefined) id(lease)
     requireThat(match === 'message' || match === 'mention', 'invalid_match')
     const spec = {
       subscription: id(subscription),
@@ -31,17 +40,37 @@ export class Inbox {
     const old = this.#subscriptions.get(subscription)
     if (old)
       requireThat(
-        JSON.stringify(spec) === JSON.stringify(old.spec),
+        JSON.stringify(spec) === JSON.stringify(old.spec) &&
+          old.lease === lease,
         'subscription_conflict',
       )
     else {
       requireThat(this.#subscriptions.size < 64, 'subscription_limit')
-      this.#subscriptions.set(subscription, { spec, pending: new Map() })
+      this.#subscriptions.set(subscription, { spec, pending: new Map(), lease })
     }
+    if (lease !== undefined)
+      this.#subscriptions.get(subscription).expires = this.#now() + 60000
     return {
       ...spec,
+      ...(lease === undefined ? {} : { lease }),
       ...(checkpoint === true ? { cursor: this.#cursor(spec.key) } : {}),
     }
+  }
+
+  // Only short-lived worker subscriptions opt in. Existing operator-created
+  // subscriptions cannot be claimed, refreshed or released through a lease.
+  release({ subscription, consumer, key, lease }) {
+    this.sweep()
+    const row = this.#subscriptions.get(id(subscription))
+    requireThat(
+      row &&
+        row.spec.consumer === consumer &&
+        row.spec.key === key &&
+        row.lease === id(lease),
+      'no_access',
+    )
+    this.#subscriptions.delete(subscription)
+    return { released: subscription }
   }
 
   #cursor(key) {
@@ -54,7 +83,11 @@ export class Inbox {
       if (until <= now) this.#seen.delete(key)
     for (const [key, entry] of this.#first)
       if (entry.until <= now) this.#first.delete(key)
-    for (const { pending } of this.#subscriptions.values()) {
+    for (const [name, { pending, expires }] of this.#subscriptions) {
+      if (expires !== undefined && expires <= now) {
+        this.#subscriptions.delete(name)
+        continue
+      }
       for (const [key, item] of pending)
         if (item.until <= now) pending.delete(key)
     }
