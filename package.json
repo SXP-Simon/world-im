@@ -3,7 +3,16 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "bin": { "world": "./src/cli.mjs" },
-  "engines": { "node": ">=24" },
-  "scripts": { "test": "node --test" }
+  "bin": {
+    "world": "./src/cli.mjs"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "test": "node --test"
+  },
+  "optionalDependencies": {
+    "silk-wasm": "3.7.1"
+  }
 }

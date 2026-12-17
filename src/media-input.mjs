@@ -31,6 +31,44 @@ async function bytes(path) {
   }
 }
 
+// Decode only an explicit --voice WAV. --file always transmits the original.
+// The optional encoder runs on the sender, never on the operator service.
+async function wavToSilk(bytes) {
+  const codec = await import('silk-wasm').catch(() => {
+    throw Error('voice_encoder_unavailable')
+  })
+  try {
+    const { fmt, chunkInfo } = codec.getWavFileInfo(bytes)
+    const data = chunkInfo.find((c) => c.chunkId === 'data')
+    requireThat(
+      fmt.formatCode === 1 &&
+        fmt.numberOfChannels === 1 &&
+        fmt.bitsPerSample === 16 &&
+        [8000, 12000, 16000, 24000, 32000, 44100, 48000].includes(
+          fmt.sampleRate,
+        ) &&
+        data &&
+        data.dataLength > 0 &&
+        data.dataLength % 2 === 0 &&
+        data.dataOffset + data.dataLength <= bytes.length,
+      'invalid_voice',
+    )
+    const pcm = bytes.subarray(
+      data.dataOffset,
+      data.dataOffset + data.dataLength,
+    )
+    const encoded = await codec.encode(pcm, fmt.sampleRate)
+    requireThat(
+      encoded.duration > 0 &&
+        Math.abs(encoded.duration - (500 * pcm.length) / fmt.sampleRate) < 50,
+      'invalid_voice',
+    )
+    return Buffer.from(encoded.data)
+  } catch {
+    throw Error('invalid_voice')
+  }
+}
+
 export async function mediaInput(options, { on, scopeId, idempotencyKey }) {
   const kinds = ['image', 'voice', 'file'].filter((k) =>
     Object.hasOwn(options, k),
@@ -47,8 +85,12 @@ export async function mediaInput(options, { on, scopeId, idempotencyKey }) {
   )
   const kind = kinds[0],
     path = options[kind]
-  const name = basename(path)
-  const data = await bytes(path)
+  let name = basename(path)
+  let data = await bytes(path)
+  if (kind === 'voice' && /\.wav$/i.test(name)) {
+    data = await wavToSilk(data)
+    name = name.slice(0, -4) + '.silk'
+  }
   validateMedia({ kind, name, data })
   return {
     data,
