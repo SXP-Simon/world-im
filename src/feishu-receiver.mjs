@@ -1,6 +1,7 @@
 import { channelKey, digest, id, requireThat } from './event.mjs'
 import { capacity } from './recent.mjs'
 import { receiver } from './receiver.mjs'
+import { threadHistory } from './feishu-history.mjs'
 
 // A local allowance per Task, independent of remote permissions and quotas.
 const limits = { maxMessages: 4, maxChars: 1500, markdown: true }
@@ -24,11 +25,17 @@ function catalog({ appId, tenantKey, alias = 'fs', channels }) {
       reactions,
       send = false,
       autoSession = false,
+      history = false,
       controllers = [],
       kind = 'group',
     } = c
     const group = kind === 'group'
     const receive = c.receive ?? (group ? 'mention' : 'all')
+    requireThat(
+      typeof history === 'boolean' &&
+        (!history || (group && threadId && receive === 'all')),
+      'invalid_history',
+    )
     requireThat(
       typeof autoSession === 'boolean' &&
         (!autoSession || (group && receive !== 'none')),
@@ -111,6 +118,16 @@ function catalog({ appId, tenantKey, alias = 'fs', channels }) {
       receive,
       ...(autoSession ? { autoSession } : {}),
       recent: capacity(c.recent),
+      ...(threadId
+        ? {
+            history: {
+              enabled: history,
+              source: 'platform',
+              max: 50,
+              formats: ['text'],
+            },
+          }
+        : {}),
       actions: [
         ...(reply ? ['reply'] : []),
         ...(send ? ['send'] : []),
@@ -170,6 +187,9 @@ export function feishuReceiver(token, config, now = Date.now) {
     rows,
     mode: 'feishu',
     now,
+    readHistory(row, limit) {
+      return threadHistory(client, routes.get(row.key), row.key, limit)
+    },
     validateSubscription(row, p) {
       for (const action of row.extensions ?? [])
         if (action.subscription === p.subscription)
