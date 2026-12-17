@@ -1,6 +1,7 @@
 import { createServer } from 'node:http'
 import { Simulator } from './simulator.mjs'
 import { requireThat } from './event.mjs'
+import { maxMediaBytes } from './media.mjs'
 
 export function server(token) {
   return operatorServer(token, new Simulator(), true)
@@ -12,6 +13,7 @@ export function operatorServer(token, runtime, simulated = false) {
     'set_world_token',
   )
   const streams = new Map()
+  let uploads = 0
   const service = createServer(
     { requestTimeout: 5000, headersTimeout: 5000 },
     async (req, res) => {
@@ -22,21 +24,47 @@ export function operatorServer(token, runtime, simulated = false) {
         })
         res.end(JSON.stringify(value))
       }
+      const binary = req.url === '/v1/media' && !simulated
       if (
         req.method !== 'POST' ||
-        req.url !== '/v1' ||
+        (!binary && req.url !== '/v1') ||
         req.headers.origin ||
         req.headers.authorization !== 'Bearer ' + token ||
-        req.headers['content-type'] !== 'application/json'
+        req.headers['content-type'] !==
+          (binary ? 'application/octet-stream' : 'application/json')
       )
         return send(403, { error: 'denied' })
+      if (binary && uploads >= 2) return send(429, { error: 'media_busy' })
+      if (binary) uploads++
       try {
+        const limit = binary ? maxMediaBytes : 65536
+        if (Number(req.headers['content-length']) > limit)
+          return send(413, { error: 'payload_too_large' })
         const chunks = []
         let size = 0
         for await (const part of req) {
           size += part.length
-          if (size > 65536) return send(413, { error: 'payload_too_large' })
+          if (size > limit) return send(413, { error: 'payload_too_large' })
           chunks.push(part)
+        }
+        if (binary) {
+          const header = req.headers['x-world-media']
+          requireThat(
+            typeof header === 'string' &&
+              /^[A-Za-z0-9_-]{1,4096}$/.test(header),
+            'invalid_media_header',
+          )
+          const { on, scopeId, idempotencyKey, kind, name, ...rest } =
+            JSON.parse(Buffer.from(header, 'base64url').toString('utf8'))
+          requireThat(!Object.keys(rest).length, 'invalid_media_header')
+          const live = () => !res.destroyed
+          const data = await runtime.run('send', {
+            on,
+            scopeId,
+            idempotencyKey,
+            media: { kind, name, data: Buffer.concat(chunks), live },
+          })
+          return send(200, { simulated, data })
         }
         const { action, params } = JSON.parse(Buffer.concat(chunks).toString())
         if (action === 'watch') {
@@ -67,6 +95,8 @@ export function operatorServer(token, runtime, simulated = false) {
         send(400, {
           error: /^[a-z_]{1,48}$/.test(message) ? message : 'invalid_request',
         })
+      } finally {
+        if (binary) uploads--
       }
     },
   )

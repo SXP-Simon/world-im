@@ -10,6 +10,7 @@ import { digest, id, requireThat } from './event.mjs'
 import { hookCLI, bindingHelp } from './hook.mjs'
 import { currentCLI } from './current.mjs'
 import { wantsMessages } from './recent.mjs'
+import { mediaInput } from './media-input.mjs'
 
 // Named operands and flags, independent of the transport.
 const syntax = {
@@ -26,7 +27,7 @@ const syntax = {
   'demo.replay': ['on', ''],
   'demo.inject': ['on', 'id sender text mention self'],
   reply: ['', 'event dry-run live subscription consumer delivery'],
-  send: ['on', 'dry-run live scope-id request-id markdown'],
+  send: ['on', 'dry-run live scope-id request-id markdown image voice file'],
   'extensions.call': [
     'on',
     'live event delivery subscription consumer scope-id value',
@@ -52,6 +53,9 @@ async function cli(argv) {
   if (argv.includes('--current')) return currentCLI(argv)
   if (!argv.length || argv[0] === '--help') {
     console.log('World · ls / watch / call / binding\n' + bindingHelp)
+    console.log(
+      'world call send <scope> --live --scope-id <key> --request-id <id> [--image <path> | --voice <path> | --file <path>]',
+    )
     console.log(
       'world ls <scope> --permissions --scope-id <key>  ·  refresh platform permissions',
     )
@@ -277,7 +281,8 @@ async function cli(argv) {
       'invalid_live_reply',
     )
   }
-  if (op === 'demo.replay' || (v.live && !extension)) {
+  const upload = op === 'send' ? await mediaInput(v, params) : undefined
+  if (op === 'demo.replay' || (v.live && !extension && !upload)) {
     requireThat(!process.stdin.isTTY, 'pipe_one_fixture')
     const parts = []
     let size = 0
@@ -303,26 +308,36 @@ async function cli(argv) {
   const controller = new AbortController()
   const deadline = setTimeout(
     () => controller.abort(),
-    op === 'media.read' ||
-      params.source === 'platform' ||
-      v.permissions ||
-      (op === 'send' && v.live)
-      ? 30000
-      : 5000,
+    upload
+      ? 150000
+      : op === 'media.read' ||
+          params.source === 'platform' ||
+          v.permissions ||
+          (op === 'send' && v.live)
+        ? 30000
+        : 5000,
   ).unref()
-  const response = await fetch('http://127.0.0.1:' + port + '/v1', {
-    method: 'POST',
-    headers: {
-      'content-type': 'application/json',
-      authorization: 'Bearer ' + token,
+  const response = await fetch(
+    'http://127.0.0.1:' + port + (upload ? '/v1/media' : '/v1'),
+    {
+      method: 'POST',
+      headers: {
+        'content-type': upload
+          ? 'application/octet-stream'
+          : 'application/json',
+        ...(upload ? { 'x-world-media': upload.header } : {}),
+        authorization: 'Bearer ' + token,
+      },
+      body:
+        upload?.data ??
+        JSON.stringify({
+          action: v.permissions ? 'permissions' : op,
+          params,
+        }),
+      signal: controller.signal,
+      redirect: 'error',
     },
-    body: JSON.stringify({
-      action: v.permissions ? 'permissions' : op,
-      params,
-    }),
-    signal: controller.signal,
-    redirect: 'error',
-  })
+  )
   if (op === 'watch' && response.ok) {
     clearTimeout(deadline)
     requireThat(
