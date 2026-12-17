@@ -118,6 +118,7 @@ test('real child processes share the service and acknowledge one event', async (
   )
   const ref = ['--event', packet.event.eventId]
   assert.equal(call('ls', ...ref).on, 'qq1/dev')
+  assert.equal(call('ls', 'qq1/dev', ...ref).on, 'qq1/dev')
   assert.throws(() => call('ls', 'qq1/me', ...ref), /origin_only/)
   assert.equal(call('call', 'reply', ...ref, '--dry-run').on, 'qq1/dev')
   assert.equal(call('call', 'send', 'qq1/dev', '--dry-run').action, 'blocked')

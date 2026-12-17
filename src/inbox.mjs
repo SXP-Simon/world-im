@@ -107,6 +107,24 @@ export class Inbox {
     requireThat(entry && entry.spec.consumer === consumer, 'no_access')
     return entry.pending
   }
+  // Resolve an event only within the requested source. Never return content,
+  // receipts or control credentials as part of a capability lookup.
+  eventHeads(key, eventId) {
+    this.sweep()
+    let found = false
+    const heads = []
+    for (const { spec, pending } of this.#subscriptions.values()) {
+      if (spec.key !== key) continue
+      const item = pending.get(
+        digest([spec.consumer, spec.subscription, eventId]),
+      )
+      if (!item) continue
+      found = true
+      if (pending.values().next().value === item) heads.push(item.packet)
+    }
+    requireThat(found, 'unknown_or_expired_event')
+    return heads
+  }
   pull(subscription, consumer) {
     const first = this.#queue(subscription, consumer).values().next().value
     return first ? structuredClone(first.packet) : null

@@ -237,7 +237,27 @@ export function qqReceiver(
           return readMedia(p)
         case 'ls':
           if (wantsMessages(p)) return recent.list(target(p.on), p)
-          requireThat(p.eventId === undefined, 'read_only')
+          if (p.eventId !== undefined) {
+            const row = target(p.on)
+            const eventId = id(p.eventId)
+            const heads = inbox.eventHeads(row.key, eventId)
+            const reader = readers.get(eventId)
+            const actions = []
+            if (heads.some(replyPermit)) actions.push('reply')
+            if (
+              connection === 'ready' &&
+              reader &&
+              !reader.busy &&
+              reader.until > now() &&
+              heads.some(
+                (h) =>
+                  h.subscription === reader.subscription &&
+                  h.consumer === reader.consumer,
+              )
+            )
+              actions.push('media.read')
+            return { on: row.on, eventId, actions }
+          }
           if (p.on === rows[0].channel.bot) return rows.map(describe)
           return tree.list(p.on)
         case 'subscriptions.create': {
@@ -253,12 +273,10 @@ export function qqReceiver(
         case 'inbox.pull':
           return inbox.pull(p.subscription, p.consumer)
         case 'inbox.pending':
-          return inbox
-            .pending(p.subscription, p.consumer)
-            .map((packet, i) => ({
-              ...packet,
-              replyAvailable: i === 0 && !!replyPermit(packet),
-            }))
+          return inbox.pending(p.subscription, p.consumer).map((packet, i) => ({
+            ...packet,
+            replyAvailable: i === 0 && !!replyPermit(packet),
+          }))
         case 'inbox.ack': {
           const done = inbox.ack(p.subscription, p.consumer, p.deliveryId)
           for (const table of [readers, permits])

@@ -386,6 +386,16 @@ test('exclusive replies bind queue head, subscription, actor and original callba
     throw Error('private diagnostic')
   })
   const a = await request(spec)
+  const available = () => call('ls', { on: spec.on, eventId: a.eventId })
+  assert.deepEqual(await available(), {
+    on: spec.on,
+    eventId: a.eventId,
+    actions: ['reply'],
+  })
+  await assert.rejects(
+    call('ls', { on: 'qq/private', eventId: a.eventId }),
+    /unknown_or_expired_event/,
+  )
   const canReply = async (p) =>
     (await call('inbox.pending', p))[0].replyAvailable
   assert.equal(await canReply(spec), true)
@@ -399,6 +409,7 @@ test('exclusive replies bind queue head, subscription, actor and original callba
   const race = await Promise.allSettled([call('reply', a), call('reply', a)])
   assert.equal(race.filter((x) => x.status === 'fulfilled').length, 1)
   assert.deepEqual(sent, ['aok'])
+  assert.deepEqual((await available()).actions, [])
   assert.equal(await canReply(spec), false)
   await call('subscriptions.create', { ...spec, subscription: 'newcomer' })
   accept('a', async () => sent.push('replayed'))

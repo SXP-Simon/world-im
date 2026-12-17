@@ -148,9 +148,12 @@ export class Simulator {
       case 'ls': {
         if (wantsMessages(params)) return this.#recent.list(target(), params)
         if (eventId !== undefined) {
-          requireThat(on === undefined, 'origin_only')
           const origin = this.#origins.get(eventId)
           requireThat(origin, 'unknown_or_expired_event')
+          requireThat(
+            on === undefined || target().key === origin.key,
+            'origin_only',
+          )
           return {
             on: origin.alias,
             eventId,
