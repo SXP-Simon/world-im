@@ -4,6 +4,14 @@ import { Inbox } from './inbox.mjs'
 import { Recent, capacity, wantsMessages } from './recent.mjs'
 import { operatorServer } from './server.mjs'
 
+// Local policy of this adapter, not a promise about QQ's account quota.
+const origin = Object.freeze({
+  maxMessages: 1,
+  maxChars: 1500,
+  ttlMs: 60000,
+  markdown: false,
+})
+
 // No catalog of raw openids or credential copies.
 export const qqPeer = (appId, kind, openid) =>
   digest(['qq', appId, kind, openid])
@@ -48,6 +56,8 @@ function resources(appId, channels, alias) {
         channel,
         key,
         events: receive === 'all' ? ['mention', 'message'] : [match],
+        output:
+          reply === undefined ? {} : { origin: { ...origin, on: [match] } },
         actions: [
           ...(reply === undefined ? [] : ['reply']),
           ...(media === undefined ? [] : ['media.read']),
@@ -150,7 +160,7 @@ export function qqReceiver(
       !Object.keys(extra).length &&
         typeof text === 'string' &&
         text.trim().length > 0 &&
-        text.length <= 1500,
+        text.length <= origin.maxChars,
       'invalid_reply',
     )
     sweep()
@@ -418,7 +428,7 @@ export function qqReceiver(
             permits.set(result.eventId, {
               ...row.reply,
               send,
-              until: now() + 60000,
+              until: now() + origin.ttlMs,
             })
           }
         }

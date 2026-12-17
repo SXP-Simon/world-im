@@ -7,6 +7,28 @@ import { qqPeer, qqReceiver } from '../src/qq-receiver.mjs'
 import { digest, channelKey } from '../src/event.mjs'
 
 const token = 'd'.repeat(48)
+test('QQ advertises independent input and output policies even in full groups', async (t) => {
+  const { call } = await start(t, [
+    { ...channels[0], receive: 'all', reply: spec },
+    channels[1],
+  ])
+  const group = await call('ls', { on: spec.on })
+  assert.deepEqual(group.events, ['mention', 'message'])
+  assert.deepEqual(group.output, {
+    origin: {
+      on: ['mention'],
+      maxMessages: 1,
+      maxChars: 1500,
+      ttlMs: 60000,
+      markdown: false,
+    },
+  })
+  assert.deepEqual(
+    (await call('ls', { scopeId: group.key })).output,
+    group.output,
+  )
+  assert.deepEqual((await call('ls', { on: 'qq/private' })).output, {})
+})
 test('CLI resolves media only for an outstanding receipt', async (t) => {
   const { host, call } = await start(t, [{ ...channels[0], media: spec }])
   host.state('ready')
