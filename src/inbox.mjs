@@ -158,6 +158,11 @@ export class Inbox {
     return { status: 'queued', count: targets.length, eventId: event.eventId }
   }
 
+  hasSubscription(name) {
+    this.sweep()
+    return typeof name === 'string' && this.#subscriptions.has(name)
+  }
+
   #queue(subscription, consumer) {
     this.sweep()
     const entry = this.#subscriptions.get(subscription)
