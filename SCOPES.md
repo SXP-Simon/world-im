@@ -1,0 +1,69 @@
+# World 的 Scope 和消息接口
+
+操作者从路径发现资源，用稳定来源标识判断两次访问是否仍是同一处。World 管理平台能力与原始事件。由 [Penguin Hook](https://github.com/SXP-Simon/penguin-harness/blob/feat/world-trigger/plugins/world-trigger/IM-HOOK.md) 把来源挂到 Session，由 [QQ Receiver](https://github.com/SXP-Simon/penguin-harness/blob/feat/world-receiver/plugins/world-receiver/QQ.md) 持有连接。当前三个 Draft 配套使用，旧版 Trigger 的一次性命令仍然保留。
+
+## 离线走一遍
+
+在本仓库运行。以下 `world` 等价于 `node src/cli.mjs`。先给两个测试终端设置相同的临时 WORLD_TOKEN 和 WORLD_PORT。令牌为 32–128 个字母、数字、下划线或连字符，避免记录在命令参数中。第一个终端运行 `world serve`，它只提供模拟，不要与同端口的真实 Receiver 同开。
+
+```sh
+world ls
+world ls lark1/team
+world ls lark1/team/thread
+world ls lark1/team/thread/42
+world ls qq1/dev
+world ls weixin1
+world demo inject qq1/dev --id m1 --sender a --text hello --mention
+world ls qq1/dev --messages 20
+world ls qq1/dev --messages --limit 20 --since 1h
+world call send qq1/dev --dry-run
+```
+
+| 地址 | 可做的事 |
+| --- | --- |
+| weixin1 | 单层入口本身就是会话。只有离线契约，无真实微信接入 |
+| qq1/dev | 两层，账号与聊天。示例中的 dev 与 me 使用相同的 peer，群和私聊仍然隔离 |
+| lark1/team | 自身可以收件，也能列出子目录。不自动获得所有子话题的权限 |
+| lark1/team/thread | 目录，只能列子项 |
+| lark1/team/thread/42 | 飞书话题，可单独挂载。thread 为路径段，42 和 43 是不同来源 |
+
+模拟账号名 lark1 相当于设计样例中的 fs1。支持最多 64 个路径段，逐段校验，精确匹配。默认不递归。平台、机器人身份、范围种类、目标和下级标识参与稳定键计算，不能直接用昵称或路径作键。保留旧版 Telegram 话题字段及 v1 标识，任意下级使用 v2 segments。
+
+## 三个入口
+
+| 命令 | 行为 |
+| --- | --- |
+| `world ls [scope]` | 纯目录列直接子项。可操作范围额外描述 channel、key、events、actions、children |
+| `world ls --scope-id <key>` | 按稳定键查找当前路径。另传路径时两者必须一致 |
+| `world ls <scope> --messages [--limit 20] [--since 1h]` | 只读取本范围已授权的内存窗口，不创建订阅、不推进确认位置 |
+| `world ls <scope> --event <id>` | QQ 查询仍在待确认队列里的本范围事件，被允许的动作可能为空。模拟器返回离线原事件能力 |
+| `world watch <scope> [--event mention] --json` | 监听当前可见事件，每行一个 JSON，含 scope、scopeId、type、eventId。Ctrl+C 结束。断线报错，恢复后需要重新监听 |
+| `world call send <scope> --dry-run` | 模拟主动外发。QQ 真实运行时没有暴露这项主动发送能力 |
+| `world call reply --event <id> --dry-run` | 模拟回复，必须有原事件。只有订阅或监听实际命中的事件有模拟回执 |
+
+**监听与查询**　watch 只活在当前进程中。省略过滤条件时，点名群只收点名，全量群按实际可见范围接收普通消息与点名。自己发的、范围外的消息不进入最近消息缓存。模拟器每个范围保留 32 条，QQ 需逐范围显式设置 recent。最多 100 条、1 小时，离开绑定或服务退出时清空。结果按接收顺序返回，标出 source=local、coverage 和 complete=false。返回空数组只说明本地窗口里没有符合条件的记录。recent_disabled 表示未开启，container_only 表示不是可读取的会话。此版本没有远端拉取历史的实现。
+
+**动作与回执**　真实 QQ 原处回复还需本地操作员权限、订阅、消费者、当前投递及原事件，正文由标准输入提供。仅事件 ID、watch 输出或历史记录均不能用于发信。下面的第一行会真实发出回复，只应由有授权的原消费者执行。不要另开进程抢占 im serve 正在消费的队列。
+
+```sh
+world call reply --event <id> --subscription <name> --consumer <owner> --delivery <receipt> --live
+world call media.read --event <id> --subscription <name> --consumer <owner> --delivery <receipt>
+```
+
+## 给执行器的约定
+
+- 请求 subscriptions.create 时可同时申请 checkpoint 和临时租约。cursor 是本接收实例中按来源计数的位置。旧消息重投不会因此获得新的收件资格。新进程的 epoch 不同，内存收件箱不负责断电补投。
+- inbox.pending 可预览前 16 条，便于执行正在排队的控制命令。replyAvailable 只对尚有效的授权队首为真。显式答复、回调结果不确定或过期都不能再自动回复，发送时仍要重新校验。旧 inbox.pull 保持原格式。
+- 只有真实受信接收端能赋予 original 和 canRotate。离线 demo、转述或模型回复不能触发切换。执行是否授权、Hook 版本和 Session 选择由 Penguin 判定。
+- 手工订阅和临时订阅分别管理。临时订阅由消费者续期，释放时必须核对范围、调用方和租约，失联一分钟后过期。WORLD_TOKEN 仍是本地操作员级别的凭证，请勿提供给普通模型或不同权限的租户。
+
+## 复跑
+
+在 World 根目录执行 `node --test`。在相邻的 Trigger 根目录执行下面两条。第二条需要已经构建的 CLI。两个脚本都不接真实网关或模型。
+
+```sh
+pnpm exec tsx ../world-im/examples/hook-smoke.mjs .
+pnpm exec tsx ../world-im/examples/hook-smoke.mjs . packages/cli/dist/penguin.js
+```
+
+[五平台地址基准](examples/hook-smoke.mjs) 为 6 个 Scope 各建 2 条挂载，验证重复投递、飞书相邻话题、控制资格、串行切换和独立旁听。第一条应有 7 次模拟 Task、6 次模拟回复和 1 次切换。第二条增加[受限 CLI 客户端](examples/agent-client.mjs)，共 8 次模拟 Task、6 次模拟回复和 2 次切换。两者真实发信数均为 0。另见[双群真机记录](https://github.com/SXP-Simon/penguin-harness/blob/feat/world-receiver/plugins/world-receiver/HOOK-BENCH.md)。

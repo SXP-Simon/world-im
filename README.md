@@ -1,5 +1,7 @@
 # World IM
 
+**先读 [Scope 与消息接口](SCOPES.md)**，可直接复跑多层寻址、最近消息、多个 Session 共用同一来源和受限 CLI 切换。[双群真机记录](https://github.com/SXP-Simon/penguin-harness/blob/feat/world-receiver/plugins/world-receiver/HOOK-BENCH.md) 单独记录 QQ 官方网关行为。
+
 面向人、脚本与 Agent 的命令行界面。通过 `ls` 发现资源（Resource），用 `watch` 监听事件（Event），用 `call` 调用动作（Action）。支持 Penguin 托管 QQ 收件与逐会话开启的原消息回复，也可离线回放。
 
 ## 先检查接收模式
