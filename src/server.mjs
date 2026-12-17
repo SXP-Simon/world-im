@@ -3,11 +3,15 @@ import { Simulator } from './simulator.mjs'
 import { requireThat } from './event.mjs'
 
 export function server(token) {
+  return operatorServer(token, new Simulator(), true)
+}
+
+export function operatorServer(token, runtime, simulated = false) {
   requireThat(
     typeof token === 'string' && /^[a-zA-Z0-9_-]{32,128}$/.test(token),
     'set_world_token',
   )
-  const sim = new Simulator()
+  const streams = new Set()
   const service = createServer(
     { requestTimeout: 5000, headersTimeout: 5000 },
     async (req, res) => {
@@ -36,26 +40,27 @@ export function server(token) {
         }
         const { action, params } = JSON.parse(Buffer.concat(chunks).toString())
         if (action === 'watch') {
-          const stop = sim.watch(params, (event) => {
+          const stop = runtime.watch(params, (event) => {
             // A slow observer cannot buffer an unbounded backlog. Reliable
             // delivery belongs to a separately acknowledged subscription.
-            if (
-              !res.write(
-                JSON.stringify({ simulated: true, data: event }) + '\n',
-              )
-            )
+            if (!res.write(JSON.stringify({ simulated, data: event }) + '\n'))
               res.destroy()
           })
-          res.once('close', stop)
+          streams.add(res)
+          res.once('close', () => {
+            streams.delete(res)
+            stop()
+          })
           res.writeHead(200, {
             'content-type': 'application/x-ndjson',
+            'x-world-simulated': String(simulated),
             'cache-control': 'no-store',
           })
           res.flushHeaders()
           return
         }
-        const data = sim.run(action, params)
-        send(200, { simulated: true, data })
+        const data = runtime.run(action, params)
+        send(200, { simulated, data })
       } catch (error) {
         const message = error instanceof Error ? error.message : ''
         send(400, {
@@ -64,8 +69,11 @@ export function server(token) {
       }
     },
   )
+  service.on('gap', () => {
+    for (const stream of streams) stream.destroy()
+  })
   service.once('listening', () => {
-    const timer = setInterval(() => sim.sweep(), 1000).unref()
+    const timer = setInterval(() => runtime.sweep(), 1000).unref()
     service.once('close', () => clearInterval(timer))
   })
   return service

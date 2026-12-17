@@ -61,6 +61,8 @@ export class Simulator {
       return row
     }
     switch (action) {
+      case 'status':
+        return { mode: 'simulation', connection: 'offline' }
       case 'ls': {
         if (eventId !== undefined) {
           requireThat(on === undefined, 'origin_only')

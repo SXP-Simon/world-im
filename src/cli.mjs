@@ -9,6 +9,7 @@ import { requireThat } from './event.mjs'
 
 // Named operands and flags, independent of the transport.
 const syntax = {
+  status: ['', ''],
   ls: ['on?', 'event'],
   watch: ['on', 'event once'],
   'bots.list': ['', ''],
@@ -29,7 +30,7 @@ const port = Number(portText)
 async function cli(argv) {
   if (!argv.length || argv[0] === '--help') {
     console.log(
-      'World IM · local simulation only\nworld demo [--json]  ·  offline, no token required\nworld serve  ·  standalone local API, requires WORLD_TOKEN\nworld call reply --event <id> --dry-run\nworld call send <address> --dry-run',
+      'World IM · check world status before use\nworld demo [--json]  ·  offline, no token required\nworld serve  ·  standalone simulation only, requires WORLD_TOKEN\nworld call reply --event <id> --dry-run\nworld call send <address> --dry-run',
     )
     for (const [k, [args, opts]] of Object.entries(syntax)) {
       console.log(
@@ -175,7 +176,7 @@ async function cli(argv) {
       JSON.stringify({
         watching: params.on,
         event: params.match,
-        simulated: true,
+        simulated: response.headers.get('x-world-simulated') !== 'false',
       }),
     )
     try {

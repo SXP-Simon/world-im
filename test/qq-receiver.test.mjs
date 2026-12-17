@@ -1,0 +1,119 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { once } from 'node:events'
+import { qqPeer, qqReceiver } from '../src/qq-receiver.mjs'
+
+const token = 'd'.repeat(48)
+const appId = '12345'
+const channels = ['group', 'private'].map((kind) => ({
+  name: kind,
+  kind,
+  peer: qqPeer(appId, kind, 'same-peer'),
+}))
+const spec = {
+  subscription: 'group',
+  consumer: 'agent',
+  match: 'mention',
+  on: 'qq/group',
+}
+const event = {
+  kind: 'group',
+  openid: 'same-peer',
+  senderOpenid: 'same-peer',
+  messageId: 'long+/='.repeat(100),
+  content: 'hello',
+}
+
+async function start(t) {
+  const host = qqReceiver(token, { appId, channels })
+  host.server.listen(0, '127.0.0.1')
+  await once(host.server, 'listening')
+  t.after(() => {
+    host.server.close()
+    host.server.closeAllConnections()
+  })
+  const call = async (action, params = {}) => {
+    const r = await fetch(
+      'http://127.0.0.1:' + host.server.address().port + '/v1',
+      {
+        method: 'POST',
+        headers: {
+          authorization: 'Bearer ' + token,
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({ action, params }),
+      },
+    )
+    const obj = await r.json()
+    if (!r.ok) throw Error(obj.error)
+    assert.equal(obj.simulated, false)
+    return obj.data
+  }
+  return { host, call }
+}
+test('real listener has no injection, download, send or expansion of group scope', async (t) => {
+  const { call } = await start(t)
+  for (const action of [
+    'demo.replay',
+    'demo.inject',
+    'send',
+    'reply',
+    'accept',
+    'state',
+  ])
+    await assert.rejects(call(action, { ...event, dryRun: true }), /read_only/)
+  await assert.rejects(
+    call('subscriptions.create', { ...spec, match: 'message' }),
+    /outside_scope/,
+  )
+  await assert.rejects(
+    call('subscriptions.create', { ...spec, on: 'qq/unknown' }),
+    /unknown_channel/,
+  )
+  assert.throws(
+    () => qqReceiver(token, { appId, channels: [] }),
+    /invalid_channels/,
+  )
+  assert.throws(
+    () => qqReceiver(token, { appId, channels: [...channels, channels[0]] }),
+    /duplicate_channel/,
+  )
+  assert.deepEqual((await call('ls', { on: spec.on })).actions, [])
+})
+test('typed scopes, long opaque ids, interruption, retry, and purge at unbind', async (t) => {
+  const { host, call } = await start(t)
+  const dm = { ...spec, subscription: 'dm', on: 'qq/private', match: 'message' }
+  for (const p of [spec, dm]) await call('subscriptions.create', p)
+  const pull = (p = spec) => call('inbox.pull', p)
+  host.accept(event)
+  host.state('ready')
+  host.accept({ ...event, openid: 'not-listed' })
+  host.accept({ ...event, senderOpenid: undefined })
+  assert.equal(await pull(), null)
+  host.accept({ ...event, kind: 'c2c', content: 'private' })
+  assert.equal(await pull(), null)
+  host.accept({ ...event, attachments: [{ url: 'secret' }], quoted: 'secret' })
+  const a = await pull(),
+    b = await pull(dm)
+  assert.notEqual(a.event.sender, b.event.sender)
+  assert.notEqual(a.event.key, b.event.key)
+  assert.equal(b.event.text, 'private')
+  assert.equal(a.event.mentioned, true)
+  assert.doesNotMatch(JSON.stringify(a), /secret|same-peer|long|private/)
+  await call('inbox.ack', { ...spec, deliveryId: a.deliveryId })
+  host.state('interrupted')
+  host.state('interrupted')
+  host.accept({ ...event, messageId: 'lost' })
+  host.state('ready')
+  host.accept(event)
+  assert.equal(await pull(), null)
+  assert.deepEqual(await call('status'), {
+    mode: 'qq-read-only',
+    connection: 'ready',
+    gaps: 1,
+    rejected: 1,
+    queued: 2,
+  })
+  host.state('idle')
+  await assert.rejects(pull(dm), /no_access/)
+})
