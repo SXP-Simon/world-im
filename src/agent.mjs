@@ -19,7 +19,30 @@ const tool = {
   },
 }
 
-async function rotate(event) {
+const actions = [tool]
+if (process.env.WORLD_AGENT_PROFILE === 'conversation')
+  actions.push(
+    {
+      name: 'inspect_current',
+      description:
+        'Once per eligible turn, check what you can do for this event only. Read no other messages. Copy origin.eventId.',
+      inputSchema: tool.inputSchema,
+    },
+    {
+      name: 'reply_current',
+      description:
+        'Only for an explicit request to use a tool to reply once to this event. Copy origin.eventId. Never for another recipient or when switching. Normally answer as text. Do not repeat the message or retry.',
+      inputSchema: {
+        ...tool.inputSchema,
+        properties: {
+          ...tool.inputSchema.properties,
+          text: { type: 'string', minLength: 1, maxLength: 1500 },
+        },
+        required: ['event', 'text'],
+      },
+    },
+  )
+async function run(name, { event, text }) {
   const { WORLD_AGENT_TOKEN: token, WORLD_HOOK_PORT: port } = process.env
   if (
     !token ||
@@ -27,9 +50,15 @@ async function rotate(event) {
     [process.env.WORLD_TOKEN, process.env.WORLD_HOOK_TOKEN].includes(token)
   )
     throw Error()
-  const { stdout } = await promisify(execFile)(
+  const rotate = name === 'rotate_current'
+  const op = rotate
+    ? ['hook', 'rotate']
+    : name === 'inspect_current'
+      ? ['ls']
+      : ['call', 'reply', '--live']
+  const job = promisify(execFile)(
     process.execPath,
-    [cli, 'hook', 'rotate', '--current', '--event', event, '--json'],
+    [cli, ...op, '--current', '--event', event, '--json'],
     {
       windowsHide: true,
       shell: false,
@@ -38,11 +67,18 @@ async function rotate(event) {
       env: {
         SystemRoot: process.env.SystemRoot,
         WORLD_HOOK_PORT: port,
-        WORLD_HOOK_TOKEN: token,
+        ...(rotate
+          ? { WORLD_HOOK_TOKEN: token }
+          : { WORLD_AGENT_TOKEN: token, WORLD_AGENT_PROFILE: 'conversation' }),
       },
     },
   )
-  if (JSON.parse(stdout)?.rotated !== true) throw Error()
+  job.child.stdin.on('error', () => {}).end(text ?? '')
+  const result = JSON.parse((await job).stdout)
+  if (name === 'inspect_current') return JSON.stringify(result)
+  if (rotate ? result?.rotated !== true : result?.replied !== true)
+    throw Error()
+  return rotate ? 'Conversation switched.' : 'Original message answered once.'
 }
 
 const input = createInterface({ input: process.stdin, crlfDelay: Infinity })
@@ -81,26 +117,34 @@ for await (const line of input) {
     })
   } else if (method === 'ping') send(id, {})
   else if (!initialized) send(id, null, -32600)
-  else if (method === 'tools/list') send(id, { tools: [tool] })
+  else if (method === 'tools/list') send(id, { tools: actions })
   else if (method === 'tools/call') {
     const args = params?.arguments
+    const name = params?.name
+    const reply = name === 'reply_current'
     if (
-      params?.name !== tool.name ||
+      !actions.some((a) => a.name === name) ||
       typeof args?.event !== 'string' ||
       !/^[a-f0-9]{64}$/.test(args.event) ||
-      Object.keys(args).length !== 1
+      Object.keys(args).length !== (reply ? 2 : 1) ||
+      (reply &&
+        (typeof args.text !== 'string' ||
+          !args.text ||
+          args.text.length > 1500 ||
+          args.text.trim() !== args.text ||
+          args.text.includes('\0')))
     ) {
       send(id, null, -32602)
       continue
     }
     try {
-      await rotate(args.event)
-      send(id, { content: [{ type: 'text', text: 'Conversation switched.' }] })
+      const text = await run(name, args)
+      send(id, { content: [{ type: 'text', text }] })
     } catch {
       send(id, {
         isError: true,
         content: [
-          { type: 'text', text: 'Switch not confirmed. Do not retry.' },
+          { type: 'text', text: 'Operation not confirmed. Do not retry.' },
         ],
       })
     }
