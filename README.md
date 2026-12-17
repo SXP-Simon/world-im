@@ -1,10 +1,10 @@
 # World IM
 
-面向人、脚本与 Agent 的命令行界面。通过 `ls` 发现资源（Resource），用 `watch` 监听事件（Event），用 `call` 调用动作（Action）。支持 Penguin 托管的 QQ 只读收件，以及模拟 QQ、Telegram。
+面向人、脚本与 Agent 的命令行界面。通过 `ls` 发现资源（Resource），用 `watch` 监听事件（Event），用 `call` 调用动作（Action）。支持 Penguin 托管 QQ 收件与逐会话开启的原消息回复，也可离线回放。
 
 ## 先检查接收模式
 
-[Penguin 连接配置与真机记录](https://github.com/SXP-Simon/penguin-harness/blob/feat/world-receiver/plugins/world-receiver/QQ.md) · [只读运行时](src/qq-receiver.mjs) · [事件字段](contract/README.md)
+[Penguin 连接配置与真机记录](https://github.com/SXP-Simon/penguin-harness/blob/feat/world-receiver/plugins/world-receiver/QQ.md) · [QQ 运行时](src/qq-receiver.mjs) · [事件字段](contract/README.md)
 
 在已配置本地令牌和端口的客户端执行 `node src/cli.mjs status --json`。下面的命令要求宿主启用真实模式并授权了别名 dev。客户端不需要 QQ 密钥。
 
@@ -20,6 +20,18 @@ node src/cli.mjs watch qq/dev --event mention --once --json
 - `mode=simulation` 是下文的本地演练模式，允许注入合成消息及预演回复。`world serve` 只启动此模式。请勿在同一端口重复启动服务。
 
 ## 谁来保持在线
+
+启用 `qq-origin-reply` 时，先用 ls 查看指定会话的 reply。只有配置匹配的订阅与消费者可以回复自己的队首。所有操作员共享本机凭据，消费者名字仅用于路由。不要将令牌交给不可信进程。
+
+如果使用 [Penguin Trigger](https://github.com/SXP-Simon/penguin-harness/pull/2)，执行和确认由它管理。手工接管时先停止该消费者。下例将**实际发送**一条文本，要求已创建订阅且队首存在，发送成功才确认。无任意地址发信，60 秒过期，结果不明不要重试。
+
+```powershell
+$d = node src/cli.mjs inbox pull ask --consumer agent --json | ConvertFrom-Json
+if ($d) {
+  '测试回执' | node src/cli.mjs call reply --live --event $d.event.eventId --subscription ask --consumer agent --delivery $d.deliveryId
+  if ($LASTEXITCODE -eq 0) { node src/cli.mjs inbox ack ask $d.deliveryId --consumer agent }
+}
+```
 
 采用 Penguin 时，优先由 [Penguin Server 的 World Receiver 插件](https://github.com/SXP-Simon/penguin-harness/pull/3) 托管接收端。多个短命令连接同一个接收端，退出命令不会清空它的收件箱。插件加载、卸载和端口管理交给宿主，平台连接、消息转换和动作校验留在 World 运行时。[Trigger](https://github.com/SXP-Simon/penguin-harness/pull/2) 消费独立投递并决定会话。单独演练时可以用 `world serve`，两种启动方式选一种即可。
 

@@ -20,10 +20,10 @@ const syntax = {
   'inbox.ack': ['subscription deliveryId', 'consumer'],
   'demo.replay': ['on', ''],
   'demo.inject': ['on', 'id sender text mention self'],
-  reply: ['', 'event dry-run'],
+  reply: ['', 'event dry-run live subscription consumer delivery'],
   send: ['on', 'dry-run'],
 }
-const flags = new Set(['mention', 'self', 'dry-run', 'json', 'once'])
+const flags = new Set(['mention', 'self', 'dry-run', 'live', 'json', 'once'])
 const words = (s) => s.split(' ').filter(Boolean)
 const { WORLD_TOKEN: token, WORLD_PORT: portText = '17473' } = process.env
 const port = Number(portText)
@@ -137,7 +137,13 @@ async function cli(argv) {
     self: !!v.self,
     dryRun: !!v['dry-run'],
   })
-  if (op === 'demo.replay') {
+  if (v.live) {
+    requireThat(
+      !v['dry-run'] && v.subscription && v.consumer && v.delivery && v.event,
+      'invalid_live_reply',
+    )
+  }
+  if (op === 'demo.replay' || v.live) {
     requireThat(!process.stdin.isTTY, 'pipe_one_fixture')
     const parts = []
     let size = 0
@@ -146,11 +152,19 @@ async function cli(argv) {
       requireThat(size <= 48000, 'payload_too_large')
       parts.push(chunk)
     }
-    params.frame = JSON.parse(
-      Buffer.concat(parts)
-        .toString('utf8')
-        .replace(/^\uFEFF/, ''),
-    )
+    const input = Buffer.concat(parts)
+      .toString('utf8')
+      .replace(/^\uFEFF/, '')
+    if (v.live) {
+      Object.assign(params, {
+        subscription: v.subscription,
+        deliveryId: v.delivery,
+        text: input.replace(/\r?\n$/, ''),
+        self: undefined,
+        mentioned: undefined,
+        dryRun: undefined,
+      })
+    } else params.frame = JSON.parse(input)
   }
   const controller = new AbortController()
   const deadline = setTimeout(() => controller.abort(), 5000).unref()

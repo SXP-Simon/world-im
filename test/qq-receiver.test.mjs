@@ -1,9 +1,53 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
+import { spawn } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
 import { qqPeer, qqReceiver } from '../src/qq-receiver.mjs'
 
 const token = 'd'.repeat(48)
+test('live CLI uses stdin and a specific outstanding receipt, never a bare event', async (t) => {
+  const { host, call } = await start(t, [{ ...channels[0], reply: spec }])
+  host.state('ready')
+  await call('subscriptions.create', spec)
+  const sent = []
+  host.accept(event, async (text) => sent.push(text))
+  const d = await call('inbox.pull', spec)
+  const run = async (flags) => {
+    const child = spawn(
+      process.execPath,
+      [
+        fileURLToPath(new URL('../src/cli.mjs', import.meta.url)),
+        'call',
+        'reply',
+        '--event',
+        d.event.eventId,
+        '--subscription',
+        spec.subscription,
+        '--consumer',
+        spec.consumer,
+        '--delivery',
+        d.deliveryId,
+        ...flags,
+      ],
+      {
+        windowsHide: true,
+        env: {
+          ...process.env,
+          WORLD_TOKEN: token,
+          WORLD_PORT: String(host.server.address().port),
+        },
+      },
+    )
+    child.stdin.end('测试\r\n')
+    return (await once(child, 'close'))[0]
+  }
+  assert.notEqual(await run(['--dry-run', '--live']), 0)
+  assert.notEqual(await run([]), 0)
+  assert.deepEqual(sent, [])
+  assert.equal(await run(['--live']), 0)
+  assert.deepEqual(sent, ['测试'])
+})
 const appId = '12345'
 const channels = ['group', 'private'].map((kind) => ({
   name: kind,
