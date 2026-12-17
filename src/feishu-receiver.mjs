@@ -23,11 +23,17 @@ function catalog({ appId, tenantKey, alias = 'fs', channels }) {
       reply,
       reactions,
       send = false,
+      autoSession = false,
       controllers = [],
       kind = 'group',
     } = c
     const group = kind === 'group'
     const receive = c.receive ?? (group ? 'mention' : 'all')
+    requireThat(
+      typeof autoSession === 'boolean' &&
+        (!autoSession || (group && receive !== 'none')),
+      'invalid_auto_session',
+    )
     requireThat(
       (group || kind === 'private') &&
         (group ? ['all', 'mention', 'none'] : ['all']).includes(receive),
@@ -103,6 +109,7 @@ function catalog({ appId, tenantKey, alias = 'fs', channels }) {
       key,
       events,
       receive,
+      ...(autoSession ? { autoSession } : {}),
       recent: capacity(c.recent),
       actions: [
         ...(reply ? ['reply'] : []),

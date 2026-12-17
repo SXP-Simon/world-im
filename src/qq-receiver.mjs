@@ -30,7 +30,14 @@ function resources(appId, channels, alias) {
       media,
       recent,
       exclusive = reply !== undefined,
+      autoSession = false,
     }) => {
+      // An account rule must never claim a private or legacy-owned chat.
+      requireThat(
+        typeof autoSession === 'boolean' &&
+          (!autoSession || (kind === 'group' && exclusive === true)),
+        'invalid_auto_session',
+      )
       requireThat(
         typeof exclusive === 'boolean' && (exclusive || reply === undefined),
         'invalid_exclusive',
@@ -51,6 +58,7 @@ function resources(appId, channels, alias) {
         on: id(alias) + '/' + id(name),
         recent: capacity(recent),
         exclusive,
+        ...(autoSession ? { autoSession } : {}),
         channel,
         key,
         events: receive === 'all' ? ['mention', 'message'] : [match],
