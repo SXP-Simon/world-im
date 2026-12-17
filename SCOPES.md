@@ -42,6 +42,7 @@ world call send qq1/dev --dry-run
 | `world call send <scope> --dry-run` | 仅模拟环境，用于检查示例动作 |
 | `world ls <scope> --permissions --scope-id <key>` | 对已开放权限查询的具体会话进行一次平台查询 |
 | `world call send <scope> --live --scope-id <key> --request-id <id>` | 从标准输入读正文，主动向明确授权的目标发送 |
+| `world call send <scope> --live --scope-id <key> --request-id <id> --file <path>` | QQ 主动发一份本地文件。也可改用 `--image` 或 `--voice` |
 | `world call reply --event <id> --dry-run` | 模拟回复，必须有原事件。只有订阅或监听实际命中的事件有模拟回执 |
 
 **监听与查询**　watch 只活在当前进程中。省略过滤条件时，点名群只收点名，全量群按实际可见范围接收普通消息与点名。自己发的、范围外的消息不进入最近消息缓存。模拟器每个范围保留 32 条，QQ 需逐范围显式设置 recent。最多 100 条、1 小时，离开绑定或服务退出时清空。结果按接收顺序返回，标出 source=local、coverage 和 complete=false。返回空数组只说明本地窗口里没有符合条件的记录。recent_disabled 表示未开启，container_only 表示不是可读取的会话。
@@ -88,14 +89,42 @@ world ls qq1/group5 --permissions --scope-id "$KEY" --json
 
 将 `KEY` 设为核对过的第一步结果中的 `key`。普通 `ls` 只读本地快照。显式查询会访问 QQ，结果里 `proactive` 为 `allowed`、`denied` 或 `unknown`，群另列 `receive`。`localSend` 是本地许可。`targetKnown` 表示已定位到真实目标。`actions` 出现 `send` 只代表可以发起检查。网关变更会更新对应字段，重连清除旧结论。
 
-下面这条命令会真实发送一次，先确认收件人和正文。每次调用会重新检查平台开关，也可能因配额或平台审核失败。仅支持非空纯文本，最多 1500 个 UTF-16 码元。
+下面这条命令会真实发送一次，先确认收件人和正文。每次调用会重新检查平台开关，也可能因配额或平台审核失败。文字从标准输入读取，要求非空，最多 1500 个 UTF-16 码元。
 
 ```sh
 printf '%s' '明早九点开会' | world call send qq1/group5 --live --scope-id "$KEY" --request-id meeting-01 --json
 ```
 
+### QQ 主动发送媒体
+
+仅对明确获准的私聊或群，在 Receiver 对应的 `channels` 项同时设置 `"send":true` 和 `"sendMedia":true`。操作员核对 `world ls` 的 `key` 和 `output.scope.media.kinds`。没有该字段就先检查本地设置、连接、目标和平台开关。收附件的 `media` 设置、原事件回复资格和 Session 输出绑定均不会授予读盘发附件的能力。
+
+以下每行都是一次独立的真实发送，按需选一行。切换到私聊时要同时换地址、该地址的 `KEY` 和请求编号。每条只给一个媒体参数，不与 Markdown 或正文混发。
+
+```sh
+world call send qq1/group5 --live --scope-id "$KEY" --request-id logo-01 --image ./logo.png --json
+world call send qq1/group5 --live --scope-id "$KEY" --request-id voice-01 --voice ./notice.wav --json
+world call send qq1/group5 --live --scope-id "$KEY" --request-id file-01 --file ./notice.txt --json
+```
+
+| 输入 | CLI 的处理 |
+| --- | --- |
+| `--image` | 接受 PNG、JPEG，检查扩展名及文件头。最终解码和审核由 QQ 完成 |
+| `--voice` | 接受 SILK v3。单声道 16 位 PCM WAV 需在 World CLI 所在仓库运行 `npm ci --include=optional`，在本机转为 SILK。支持 8、12、16、24、32、44.1、48 kHz |
+| `--file` | 原样传输，WAV 也会作为文件。文件名对接收者可见 |
+
+文件由 CLI 打开，仅接受非空本地普通文件，输入和上传各上限 20,000,000 字节。文件名上限 180 个 UTF-8 字节。操作员接口 `POST /v1/media` 使用同一令牌，单独接收二进制，最多两个并发请求。Receiver 只接收文件名和内容，不按调用方指定的路径读盘。普通 JSON 请求仍限 64 KiB。
+
+发送会在向 QQ 登记媒体前和提交消息前各查一次权限。撤权可能发生在字节已经上传之后，此时阻止消息提交，无法撤回已经上传的内容。恢复不重放旧请求。实测记录见 [Receiver 权限切换和六条媒体回执](https://github.com/SXP-Simon/penguin-harness/blob/feat/world-receiver/plugins/world-receiver/QQ.md#主动媒体与动态权限实测)。
+
+### QQ 发送结果
+
 | 结果 | 处理 |
 | --- | --- |
+| `media_not_enabled` | 核对该目标的 `sendMedia`、Receiver 版本和公布的媒体类型 |
+| `media_read_failed` / `invalid_image` / `invalid_voice` | 检查本地路径、字节上限和媒体格式，不能只改后缀 |
+| `voice_encoder_unavailable` | 安装 CLI 可选依赖或提供现成 SILK |
+| `media_busy` / `upload_failed` | 并发已满或媒体登记未完成。检查连接、文件与平台限制，尚未提交消息 |
 | `target_unknown` | 等待这个会话的匹配入站，或由管理员配置已核验的目标 |
 | `permission_api_denied` | 应用无权查询。核对应用接口资格，群内的主动开关仍未知 |
 | `relationship_missing` | 平台返回无好友关系，核对目标私聊是否已建立。不要改投其他账号 |
@@ -105,7 +134,11 @@ printf '%s' '明早九点开会' | world call send qq1/group5 --live --scope-id 
 | `permission_rate_limited` / `send_rate_limited` | 减少查询或发送频率 |
 | `duplicate_output` / `send_unconfirmed` / 超时 | 先核实原会话是否收到，不能换编号盲目重试 |
 
-请求标识按目标去重 5 分钟，最多 4096 个在途或近期键，与限流状态一样保存在内存中。重启后不保证防重。一次有效回执只代表平台受理，不证明对方已读。离线验证运行 `node --test test/permissions.test.mjs test/qq-access.test.mjs test/qq-send.test.mjs`。
+请求标识按目标去重 5 分钟，最多 4096 个在途或近期键，与限流状态一样保存在内存中。重启后不保证防重。一次有效回执只代表平台受理，不证明对方已读。离线验证可在 World 根目录运行以下命令。
+
+```sh
+node --test test/permissions.test.mjs test/qq-access.test.mjs test/qq-send.test.mjs test/qq-media.test.mjs test/media-cli.test.mjs test/media-voice.test.mjs
+```
 
 ## 先确认用途再操作
 

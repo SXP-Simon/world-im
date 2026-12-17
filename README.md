@@ -35,6 +35,8 @@ node examples/platform-smoke.mjs ../penguin-world-trigger/packages/cli/dist/peng
 
 ### QQ 接收端
 
+QQ 私聊和群聊可按目标开启[主动发图、语音或文件](SCOPES.md#qq-主动发送媒体)。`world call send` 读取本地文件，语音可以直接使用 SILK，WAV 需要在 CLI 端安装可选编码器。旧配置不自动获得媒体发送权限。
+
 群默认只收点名。宿主可逐群配置 `"receive":"all"`，随后 `world watch qq/dev --event message` 能观察平台实际投递的群消息。用 `world ls qq/dev --json` 查看 fullEventObserved。普通群消息不能取得附件或回复资格。群的点名和媒体使用 mention 订阅，私聊使用 message。收件范围与主动发言权限各自独立。
 
 在对应频道单独设置 `"media":{"subscription":"ask","consumer":"agent"}` 后，投递只列出附件种类。以下操作会在本机按需取件，结果可能包含私人数据，避免直接写入日志。确认投递后不能再读取。
