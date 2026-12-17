@@ -5,7 +5,7 @@ import { once } from 'node:events'
 import { Readable } from 'node:stream'
 import { createInterface } from 'node:readline'
 import { server } from './server.mjs'
-import { requireThat } from './event.mjs'
+import { digest, id, requireThat } from './event.mjs'
 import { hookCLI, hookHelp } from './hook.mjs'
 
 // Named operands and flags, independent of the transport.
@@ -23,13 +23,14 @@ const syntax = {
   'demo.replay': ['on', ''],
   'demo.inject': ['on', 'id sender text mention self'],
   reply: ['', 'event dry-run live subscription consumer delivery'],
-  send: ['on', 'dry-run'],
+  send: ['on', 'dry-run live scope-id request-id markdown'],
 }
 const flags = new Set([
   'mention',
   'self',
   'dry-run',
   'live',
+  'markdown',
   'json',
   'once',
   'messages',
@@ -95,7 +96,8 @@ async function cli(argv) {
   )
   requireThat(token && /^[A-Za-z0-9_-]{32,128}$/.test(token), 'set_world_token')
   let head = argv.shift()
-  if (head === 'call') {
+  const call = head === 'call'
+  if (call) {
     head = argv.shift()
     requireThat(
       ['reply', 'send', 'media.read'].includes(head),
@@ -193,7 +195,30 @@ async function cli(argv) {
       dryRun: undefined,
     })
   }
-  if (v.live) {
+  if (op === 'send' && v.live) {
+    requireThat(
+      call &&
+        !v['dry-run'] &&
+        typeof v['scope-id'] === 'string' &&
+        /^[a-f0-9]{64}$/.test(v['scope-id']) &&
+        v['request-id'],
+      'invalid_live_send',
+    )
+    params.scopeId = v['scope-id']
+    params.idempotencyKey = digest([
+      'world call send',
+      params.scopeId,
+      id(v['request-id']),
+    ])
+    if (v.markdown) params.markdown = true
+  } else if (op === 'send') {
+    requireThat(
+      !v.markdown &&
+        v['scope-id'] === undefined &&
+        v['request-id'] === undefined,
+      'live_required',
+    )
+  } else if (v.live) {
     requireThat(
       !v['dry-run'] && v.subscription && v.consumer && v.delivery && v.event,
       'invalid_live_reply',
@@ -274,6 +299,13 @@ async function cli(argv) {
   const result = await response.json()
   clearTimeout(deadline)
   requireThat(response.ok, result.error || 'service_error')
+  if (op === 'send' && v.live)
+    requireThat(
+      result.simulated === false &&
+        result.data?.sent === params.idempotencyKey &&
+        result.data?.scopeId === params.scopeId,
+      'send_unconfirmed',
+    )
   console.log(
     JSON.stringify(v.json ? result.data : result, null, v.json ? 0 : 2),
   )
