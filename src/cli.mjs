@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { extensionName, extensionRequest } from './extensions.mjs'
 import { demo } from './demo.mjs'
 import { parseArgs } from 'node:util'
 import { once } from 'node:events'
@@ -25,6 +26,10 @@ const syntax = {
   'demo.inject': ['on', 'id sender text mention self'],
   reply: ['', 'event dry-run live subscription consumer delivery'],
   send: ['on', 'dry-run live scope-id request-id markdown'],
+  'extensions.call': [
+    'on',
+    'live event delivery subscription consumer scope-id value',
+  ],
 }
 const flags = new Set([
   'mention',
@@ -50,7 +55,11 @@ async function cli(argv) {
     console.log(
       'World IM · check world status before use\nworld demo [--json]  ·  offline, no token required\nworld serve  ·  standalone simulation only, requires WORLD_TOKEN\nworld call reply --event <id> --dry-run\nworld call send <address> --dry-run',
     )
+    console.log(
+      'world call <adapter.action> <scope> --live --scope-id <key> --event <id> --subscription <name> --consumer <name> --delivery <id> --value <choice>',
+    )
     for (const [k, [args, opts]] of Object.entries(syntax)) {
+      if (k === 'extensions.call') continue
       console.log(
         [
           'world',
@@ -101,13 +110,15 @@ async function cli(argv) {
   )
   requireThat(token && /^[A-Za-z0-9_-]{32,128}$/.test(token), 'set_world_token')
   let head = argv.shift()
+  let extension
   const call = head === 'call'
   if (call) {
     head = argv.shift()
-    requireThat(
-      ['reply', 'send', 'media.read'].includes(head),
-      'unknown_action',
-    )
+    if (!['reply', 'send', 'media.read'].includes(head)) {
+      requireThat(extensionName(head), 'unknown_action')
+      extension = head
+      head = 'extensions.call'
+    }
   }
   if (head === 'serve') {
     requireThat(!argv.length, 'invalid_arguments')
@@ -118,7 +129,10 @@ async function cli(argv) {
     return
   }
   const op = Object.hasOwn(syntax, head) ? head : head + '.' + argv.shift()
-  requireThat(Object.hasOwn(syntax, op), 'unknown_command')
+  requireThat(
+    Object.hasOwn(syntax, op) && (op !== 'extensions.call' || extension),
+    'unknown_command',
+  )
   const [args, opts] = syntax[op]
   // Also accept the compact form `ls scope --messages 20`.
   if (op === 'ls') {
@@ -147,7 +161,7 @@ async function cli(argv) {
       (op === 'ls' && positionals.length === 0),
     'invalid_arguments',
   )
-  const params = Object.fromEntries(
+  let params = Object.fromEntries(
     words(args).map((k, i) => [k.replace(/\?$/, ''), positionals[i]]),
   )
   Object.assign(params, {
@@ -200,7 +214,9 @@ async function cli(argv) {
       dryRun: undefined,
     })
   }
-  if (op === 'send' && v.live) {
+  if (extension) {
+    params = extensionRequest(extension, { ...v, on: params.on })
+  } else if (op === 'send' && v.live) {
     requireThat(
       call &&
         !v['dry-run'] &&
@@ -229,7 +245,7 @@ async function cli(argv) {
       'invalid_live_reply',
     )
   }
-  if (op === 'demo.replay' || v.live) {
+  if (op === 'demo.replay' || (v.live && !extension)) {
     requireThat(!process.stdin.isTTY, 'pipe_one_fixture')
     const parts = []
     let size = 0
@@ -304,6 +320,14 @@ async function cli(argv) {
   const result = await response.json()
   clearTimeout(deadline)
   requireThat(response.ok, result.error || 'service_error')
+  if (extension)
+    requireThat(
+      result.simulated === false &&
+        result.data?.applied === extension &&
+        result.data?.scopeId === params.scopeId &&
+        result.data?.eventId === params.eventId,
+      'action_unconfirmed',
+    )
   if (op === 'send' && v.live)
     requireThat(
       result.simulated === false &&

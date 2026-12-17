@@ -1,3 +1,4 @@
+import { available, register, perform } from './extensions.mjs'
 import { outbound } from './outbound.mjs'
 import { scopes } from './scopes.mjs'
 import { digest, id, requireThat } from './event.mjs'
@@ -17,6 +18,8 @@ export function receiver(
   const recent = new Recent(now)
   const permits = new Map()
   const readers = new Map()
+  const extras = new Map()
+  const tables = [readers, permits, extras]
   const observed = new Set()
   const describe = (row) =>
     row.receive === 'all'
@@ -26,10 +29,9 @@ export function receiver(
     output.sweep()
     inbox.sweep()
     recent.sweep()
-    for (const [key, entry] of readers)
-      if (entry.until <= now()) readers.delete(key)
-    for (const [key, entry] of permits)
-      if (entry.until <= now()) permits.delete(key)
+    for (const table of tables)
+      for (const [key, entry] of table)
+        if (entry.until <= now()) table.delete(key)
   }
   function replyPermit(packet) {
     if (!packet || connection !== 'ready') return
@@ -145,6 +147,14 @@ export function receiver(
             rejected,
             queued,
           }
+        case 'extensions.call':
+          requireThat(connection === 'ready', 'not_ready')
+          return perform(
+            extras.get(p.eventId),
+            inbox.pull(p.subscription, p.consumer),
+            now,
+            p,
+          )
         case 'send':
           requireThat(typeof dispatch === 'function', 'read_only')
           requireThat(connection === 'ready', 'not_ready')
@@ -181,6 +191,8 @@ export function receiver(
               )
             )
               actions.push('media.read')
+            if (connection === 'ready')
+              actions.push(...available(extras.get(eventId), heads, now))
             return { on: row.on, eventId, actions }
           }
           if (p.on === rows[0].channel.bot) return rows.map(describe)
@@ -192,7 +204,7 @@ export function receiver(
         }
         case 'subscriptions.release': {
           const done = inbox.release(p)
-          for (const table of [readers, permits])
+          for (const table of tables)
             for (const [eventId, entry] of table)
               if (
                 entry.subscription === p.subscription &&
@@ -210,7 +222,7 @@ export function receiver(
           }))
         case 'inbox.ack': {
           const done = inbox.ack(p.subscription, p.consumer, p.deliveryId)
-          for (const table of [readers, permits])
+          for (const table of tables)
             for (const [key, v] of table)
               if (
                 v.subscription === p.subscription &&
@@ -243,8 +255,7 @@ export function receiver(
       if (next === 'idle') {
         inbox = new Inbox({ now })
         recent.clear()
-        permits.clear()
-        readers.clear()
+        for (const table of tables) table.clear()
         observed.clear()
         service.emit('gap')
       }
@@ -268,6 +279,8 @@ export function receiver(
         )
         if (result.status === 'queued') {
           queued++
+          if (input.extra && !extras.has(result.eventId))
+            extras.set(result.eventId, register(row, input.extra, now))
           if (
             row.media &&
             event.media &&
