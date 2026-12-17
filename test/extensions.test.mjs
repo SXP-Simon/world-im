@@ -136,6 +136,7 @@ test('ordinary CLI accepts a new adapter name without a platform switch', async 
       },
     )
   await assert.rejects(cli(), /invalid_extension/)
+  await assert.rejects(cli('--live', '--value=OK'), /duplicate_option/)
   const { stdout } = await cli('--live')
   assert.deepEqual(JSON.parse(stdout), {
     applied: name,

@@ -151,11 +151,20 @@ async function cli(argv) {
       { type: flags.has(k) ? 'boolean' : 'string' },
     ]),
   )
-  const { positionals, values: v } = parseArgs({
+  const {
+    positionals,
+    values: v,
+    tokens,
+  } = parseArgs({
     args: argv,
     options,
+    tokens: true,
     allowPositionals: true,
   })
+  // A second receipt, destination or request id must never override the
+  // original one. Match the strict handling used by hook and --current.
+  const keys = tokens.filter((t) => t.kind === 'option').map((t) => t.name)
+  requireThat(new Set(keys).size === keys.length, 'duplicate_option')
   requireThat(
     positionals.length === words(args).length ||
       (op === 'ls' && positionals.length === 0),

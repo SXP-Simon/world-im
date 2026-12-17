@@ -226,6 +226,8 @@ test('live CLI uses stdin and a specific outstanding receipt, never a bare event
     return (await once(child, 'close'))[0]
   }
   assert.notEqual(await run(['--dry-run', '--live']), 0)
+  assert.notEqual(await run(['--live', '--delivery', d.deliveryId]), 0)
+  assert.notEqual(await run(['--live', '--event=' + d.event.eventId]), 0)
   assert.notEqual(await run([]), 0)
   assert.deepEqual(sent, [])
   assert.equal(await run(['--live']), 0)

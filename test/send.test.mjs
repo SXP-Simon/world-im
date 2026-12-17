@@ -65,6 +65,12 @@ test('world call send requires an explicit live request, fixed destination and d
   await assert.rejects(cli(...request, '--dry-run'), /invalid_live_send/)
   await assert.rejects(cli(...request.slice(1)), /invalid_live_send/)
   await assert.rejects(cli(...request.slice(0, 6)), /invalid_live_send/)
+  for (const extra of [
+    ['--request-id=another'],
+    ['--scope-id', row.key],
+    ['--live'],
+  ])
+    await assert.rejects(cli(...request, ...extra), /duplicate_option/)
   await assert.rejects(
     cli(...request.map((x) => (x === row.key ? 'a'.repeat(64) : x))),
     /scope_mismatch/,
@@ -74,6 +80,10 @@ test('world call send requires an explicit live request, fixed destination and d
   assert.equal(result.scopeId, row.key)
   assert.equal(result.sent, sent[0].idempotencyKey)
   await assert.rejects(cli(...request), /duplicate_output/)
+  await assert.rejects(
+    cli(...request, '--request-id', 'new-id'),
+    /duplicate_option/,
+  )
   assert.deepEqual(sent, [
     {
       chatId: 'oc_chat',
