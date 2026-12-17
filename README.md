@@ -1,6 +1,23 @@
 # World IM
 
-面向人、脚本与 Agent 的命令行界面。通过 `ls` 发现资源（Resource），用 `watch` 监听事件（Event），用 `call` 调用动作（Action）。当前适配范围是模拟 QQ 与 Telegram。
+面向人、脚本与 Agent 的命令行界面。通过 `ls` 发现资源（Resource），用 `watch` 监听事件（Event），用 `call` 调用动作（Action）。支持 Penguin 托管的 QQ 只读收件，以及模拟 QQ、Telegram。
+
+## 先检查接收模式
+
+[Penguin 连接配置与真机记录](https://github.com/SXP-Simon/penguin-harness/blob/feat/world-receiver/plugins/world-receiver/QQ.md) · [只读运行时](src/qq-receiver.mjs) · [事件字段](contract/README.md)
+
+在已配置本地令牌和端口的客户端执行 `node src/cli.mjs status --json`。下面的命令要求宿主启用真实模式并授权了别名 dev。客户端不需要 QQ 密钥。
+
+```powershell
+node src/cli.mjs ls
+node src/cli.mjs ls qq/dev
+node src/cli.mjs watch qq/dev --event mention --once --json
+```
+
+- `mode=qq-read-only` 只接收已配置的私聊和群点名。群可监听 mention，私聊可监听 message。命名订阅仍用下文的 create、pull 和 ack。请将示例地址换成实际授权别名。没有注入、回放、下载或发信入口。不提供按事件查询回复资格。
+- `connection` 可能为 idle、connecting、ready、interrupted。收到断线提示请重新核对连接状态。重连期间可能丢消息，未过期投递保留至确认。停用原绑定会清空收件箱和订阅。
+- `queued` 统计产生至少一次投递的入站事件次数，非当前队列长度。`rejected` 统计已选范围内的解析或容量失败。`gaps` 统计中断次数。这些数字只反映本次运行时收到的事件。
+- `mode=simulation` 是下文的本地演练模式，允许注入合成消息及预演回复。`world serve` 只启动此模式。请勿在同一端口重复启动服务。
 
 ## 谁来保持在线
 
@@ -27,7 +44,7 @@ node --test
 
 演示先向与群重号的私聊投一条合成消息，再向群投递普通通知、点名和重复点名。订阅只排队一次。模拟回复能回到原群，主动发送被阻止。确认后没有待处理消息。[固定输出中的投递](contract/delivery.json) · [JSON Schema](contract/delivery.schema.json) · [逐步验收](contract/README.md)
 
-**当前实现为本机单操作员模拟。** 命令和服务可以运行，真实 QQ 与 Telegram 接收端、身份认证、历史查询和对外发送尚未接入。请只用虚构数据。这里的能力值和 60 秒窗口只用于对照。
+**以下示例为本机单操作员模拟。** 请只使用虚构数据。示例里的能力值和 60 秒保留时间均为本地设定。
 
 ## 让多个命令使用同一个收件箱
 
