@@ -111,6 +111,17 @@ export function qqReceiver(
     const peer = qqPeer(appId, kind, event.openid)
     return rows.find((x) => x.channel.kind === kind && x.channel.peer === peer)
   }
+  function replyPermit(packet) {
+    if (!packet || connection !== 'ready') return
+    const permit = permits.get(packet.event.eventId)
+    if (
+      permit?.send &&
+      permit.subscription === packet.subscription &&
+      permit.consumer === packet.consumer &&
+      permit.until > now()
+    )
+      return permit
+  }
   async function reply({
     subscription,
     consumer,
@@ -130,19 +141,20 @@ export function qqReceiver(
     )
     sweep()
     const next = inbox.pull(subscription, consumer)
-    const permit = permits.get(eventId)
+    const permit = replyPermit(next)
     requireThat(
       permit &&
-        permit.subscription === subscription &&
-        permit.consumer === consumer &&
         next?.deliveryId === deliveryId &&
         next.event.eventId === eventId,
       'no_reply_permit',
     )
     // A timeout can occur after QQ accepted the message. Never retry a send.
-    permits.delete(eventId)
+    // Retain the spent marker until acknowledgement/expiry. A second copy
+    // delivered to a newly added observer cannot revive the old callback.
+    const send = permit.send
+    permit.send = undefined
     try {
-      await permit.send(text)
+      await send(text)
     } catch {
       throw Error('reply_unconfirmed')
     }
@@ -241,7 +253,12 @@ export function qqReceiver(
         case 'inbox.pull':
           return inbox.pull(p.subscription, p.consumer)
         case 'inbox.pending':
-          return inbox.pending(p.subscription, p.consumer)
+          return inbox
+            .pending(p.subscription, p.consumer)
+            .map((packet, i) => ({
+              ...packet,
+              replyAvailable: i === 0 && !!replyPermit(packet),
+            }))
         case 'inbox.ack': {
           const done = inbox.ack(p.subscription, p.consumer, p.deliveryId)
           for (const table of [readers, permits])

@@ -330,7 +330,14 @@ test('trusted original inputs use per-scope sender grants; preview cannot spend 
     [undefined, false, true],
   )
   assert.equal((await call('inbox.pull', dm)).event.canRotate, false)
-  assert.deepEqual(await call('inbox.pull', spec), entries[0])
+  assert.deepEqual(
+    entries.map((p) => p.replyAvailable),
+    [true, false, false],
+  )
+  assert.deepEqual(
+    { ...(await call('inbox.pull', spec)), replyAvailable: true },
+    entries[0],
+  )
   await assert.rejects(
     call('inbox.pending', { ...spec, consumer: 'other' }),
     /no_access/,
@@ -379,6 +386,10 @@ test('exclusive replies bind queue head, subscription, actor and original callba
     throw Error('private diagnostic')
   })
   const a = await request(spec)
+  const canReply = async (p) =>
+    (await call('inbox.pending', p))[0].replyAvailable
+  assert.equal(await canReply(spec), true)
+  assert.equal(await canReply(other), false)
   for (const bad of [
     await request(other),
     { ...a, openid: 'elsewhere' },
@@ -388,9 +399,16 @@ test('exclusive replies bind queue head, subscription, actor and original callba
   const race = await Promise.allSettled([call('reply', a), call('reply', a)])
   assert.equal(race.filter((x) => x.status === 'fulfilled').length, 1)
   assert.deepEqual(sent, ['aok'])
+  assert.equal(await canReply(spec), false)
+  await call('subscriptions.create', { ...spec, subscription: 'newcomer' })
+  accept('a', async () => sent.push('replayed'))
+  assert.equal(await canReply(spec), false)
+  await assert.rejects(call('reply', a), /no_reply_permit/)
   await call('inbox.ack', a)
   const b = await request(spec)
+  assert.equal(await canReply(spec), true)
   await assert.rejects(call('reply', b), /reply_unconfirmed/)
+  assert.equal(await canReply(spec), false)
   await assert.rejects(call('reply', b), /no_reply_permit/)
   await call('inbox.ack', b)
   accept('c', async () => sent.push('late'))
