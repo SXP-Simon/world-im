@@ -3,7 +3,7 @@ import { id, requireThat } from './event.mjs'
 
 export const hookHelp = [
   'world hook ls [--scope <path>] [--session <id>] [--messages|--status|--current]',
-  'world hook set <name> --scope <path> --session <id> [--on mention|message|none] [--back origin|scope|none] [--emit final|each|none] [--split message|line] [--markdown] [--observe] [--share-context] [--if-version <n>]',
+  'world hook set <name> --scope <path> [--scope-id <key>] --session <id> [--on mention|message|none] [--back origin|scope|none] [--emit final|each|none] [--split message|line] [--markdown] [--observe] [--share-context] [--if-version <n>]',
   'world hook set <name> --session <id> --if-version <n>  (change only the session)',
   'world hook rm <name> --if-version <n>',
   'Compatibility helpers (create a session and update one binding):',
@@ -15,6 +15,7 @@ const syntax = {
   ls: ['scope', 'session', 'messages', 'current', 'status'],
   set: [
     'scope',
+    'scope-id',
     'session',
     'on',
     'back',
@@ -107,7 +108,14 @@ export function hookRequest([op, ...args]) {
         return { request, json: !!v.json }
       }
       requireThat(v.scope, 'scope_required')
-      request.scope = v.scope
+      // Keep both parts together so an old host that only accepts paths
+      // must reject the request rather than ignore a new constraint.
+      const key = v['scope-id']
+      requireThat(
+        key === undefined || /^[a-f0-9]{64}$/.test(key),
+        'invalid_scope_id',
+      )
+      request.scope = key === undefined ? v.scope : { on: v.scope, key }
       for (const [flag, values] of Object.entries({
         on: ['mention', 'message', 'none'],
         back: ['origin', 'none', 'scope'],
@@ -145,7 +153,7 @@ export async function invokeHost(request, env = process.env) {
     const extended =
       (request.op === 'ls' && request.status === true) ||
       (request.op === 'set' &&
-        (request.scope === undefined ||
+        (typeof request.scope !== 'string' ||
           request.on === 'none' ||
           request.back === 'scope' ||
           ['emit', 'split', 'markdown'].some((k) => Object.hasOwn(request, k))))

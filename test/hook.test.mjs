@@ -43,10 +43,26 @@ test('independent output options never fall through to a legacy host', async (t)
     daily,
     op('ls --status'),
     op('set chat --session s2 --if-version 1'),
+    op('set chat --session s2 --scope fs1/team --scope-id ' + 'a'.repeat(64)),
     op('set chat --scope fs1/dev --session s1 --back origin --emit none'),
   ])
     await assert.rejects(invokeHost(req, env), /denied/)
-  assert.deepEqual(urls, Array(4).fill('/v2/hook'))
+  assert.deepEqual(urls, Array(5).fill('/v2/hook'))
+})
+test('a saved scope selection carries both the path and key, never just the label', () => {
+  const key = '1'.repeat(64)
+  const pick = 'set notices --session s1 --scope fs1/team --scope-id '
+  assert.deepEqual(op(pick + key), {
+    op: 'set',
+    name: 'notices',
+    session: 's1',
+    scope: { on: 'fs1/team', key },
+  })
+  assert.throws(() => op(pick + 'bogus'), /invalid_scope_id/)
+  assert.throws(
+    () => op('set notices --session s1 --if-version 1 --scope-id ' + key),
+    /session_change_only/,
+  )
 })
 test('changing only the session supplies no defaults and cannot change any policy', () => {
   const cmd = 'set chat --session s2 --if-version 1'
