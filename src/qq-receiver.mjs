@@ -1,3 +1,4 @@
+import { scopes } from './scopes.mjs'
 import { digest, id, channelKey, requireThat } from './event.mjs'
 import { Inbox } from './inbox.mjs'
 import { operatorServer } from './server.mjs'
@@ -6,7 +7,7 @@ import { operatorServer } from './server.mjs'
 export const qqPeer = (appId, kind, openid) =>
   digest(['qq', appId, kind, openid])
 
-function resources(appId, channels) {
+function resources(appId, channels, alias) {
   const bot = 'qq-' + digest(['qq', id(appId)]).slice(0, 24)
   requireThat(
     Array.isArray(channels) && channels.length > 0 && channels.length <= 64,
@@ -26,7 +27,7 @@ function resources(appId, channels) {
     const key = channelKey(channel)
     const match = kind === 'group' ? 'mention' : 'message'
     return {
-      on: 'qq/' + id(name),
+      on: id(alias) + '/' + id(name),
       channel,
       key,
       events: receive === 'all' ? ['mention', 'message'] : [match],
@@ -62,8 +63,12 @@ function resources(appId, channels) {
 }
 
 // Only the host can feed normalized gateway events. No HTTP path to accept().
-export function qqReceiver(token, { appId, channels }, now = Date.now) {
-  const rows = resources(appId, channels)
+export function qqReceiver(
+  token,
+  { appId, channels, alias = 'qq' },
+  now = Date.now,
+) {
+  const rows = resources(appId, channels, alias)
   const enabled = rows.some((row) => row.reply)
   let inbox = new Inbox({ now })
   const permits = new Map()
@@ -169,11 +174,8 @@ export function qqReceiver(token, { appId, channels }, now = Date.now) {
   let gaps = 0
   let rejected = 0
   let queued = 0
-  const target = (on) => {
-    const row = rows.find((x) => x.on === on)
-    requireThat(row, 'unknown_channel')
-    return row
-  }
+  const tree = scopes(rows, describe)
+  const target = tree.resolve
   function selected({ on, match }) {
     const row = target(on)
     requireThat(row.events.includes(match), 'outside_scope')
@@ -181,7 +183,12 @@ export function qqReceiver(token, { appId, channels }, now = Date.now) {
   }
   const service = operatorServer(token, {
     sweep,
-    watch: (params, emit) => inbox.watch(selected(params), params.match, emit),
+    watch: ({ on, match }, emit) => {
+      const row = target(on)
+      const filter =
+        match ?? (row.receive === 'mention' ? 'mention' : 'message')
+      return inbox.watch(selected({ on, match: filter }), filter, emit)
+    },
     run(action, p = {}) {
       switch (action) {
         case 'status':
@@ -198,10 +205,8 @@ export function qqReceiver(token, { appId, channels }, now = Date.now) {
           return readMedia(p)
         case 'ls':
           requireThat(p.eventId === undefined, 'read_only')
-          if (p.on === undefined)
-            return [{ bot: rows[0].channel.bot, platform: 'qq' }]
           if (p.on === rows[0].channel.bot) return rows.map(describe)
-          return describe(target(p.on))
+          return tree.list(p.on)
         case 'subscriptions.create': {
           const row = target(p.on)
           if (

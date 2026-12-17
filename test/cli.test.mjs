@@ -42,7 +42,20 @@ test('real child processes share the service and acknowledge one event', async (
     return JSON.parse(child.stdout)
   }
   assert.deepEqual(call('ls'), call('bots', 'list'))
-  assert.deepEqual(call('ls', 'qq1'), call('channels', 'list', '--bot', 'qq1'))
+  assert.deepEqual(
+    call('ls', 'qq1').map((r) => r.on),
+    call('channels', 'list', '--bot', 'qq1').map((r) => r.alias),
+  )
+  assert.deepEqual(
+    call('ls', 'lark1/team').children.map((r) => r.on),
+    ['lark1/team/thread'],
+  )
+  assert.equal(call('ls', 'lark1/team/thread').length, 2)
+  assert.notEqual(
+    call('ls', 'lark1/team/thread/42').key,
+    call('ls', 'lark1/team/thread/43').key,
+  )
+  assert.deepEqual(call('ls', 'weixin1').events, ['message'])
   assert.deepEqual(call('ls', 'qq1/ops').events, ['mention'])
   assert.equal(call('ls', 'qq1/dev').dryRunOnly, true)
   assert.throws(() => call('call', 'demo', 'inject'), /unknown_action/)

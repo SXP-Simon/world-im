@@ -37,5 +37,6 @@ test('loopback operator API rejects browsers, invalid credentials and excessive 
     'lark',
     'qq',
     'telegram',
+    'weixin',
   ])
 })

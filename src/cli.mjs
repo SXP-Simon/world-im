@@ -130,7 +130,7 @@ async function cli(argv) {
       : v.event,
     match:
       op === 'watch'
-        ? (v.event ?? 'message')
+        ? v.event
         : op === 'subscriptions.create'
           ? v.event
           : undefined,
@@ -209,7 +209,7 @@ async function cli(argv) {
     console.error(
       JSON.stringify({
         watching: params.on,
-        event: params.match,
+        event: params.match ?? 'visible',
         simulated: response.headers.get('x-world-simulated') !== 'false',
       }),
     )

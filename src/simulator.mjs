@@ -1,4 +1,5 @@
 import { channelKey, requireThat } from './event.mjs'
+import { scopes } from './scopes.mjs'
 import { replay } from './replay.mjs'
 import { Inbox } from './inbox.mjs'
 
@@ -58,12 +59,53 @@ export const examples = [
     'all',
     'denied',
   ],
-].map(([alias, platform, bot, kind, peer, topic, receive, send]) => {
-  const channel = { platform, bot, kind, peer, topic }
-  return { alias, channel, key: channelKey(channel), receive, send }
+  [
+    'lark1/team/thread/42',
+    'lark',
+    'lark1',
+    'group',
+    'oc_team',
+    null,
+    'all',
+    'unknown',
+    ['thread', '42'],
+  ],
+  [
+    'lark1/team/thread/43',
+    'lark',
+    'lark1',
+    'group',
+    'oc_team',
+    null,
+    'mention',
+    'unknown',
+    ['thread', '43'],
+  ],
+  ['weixin1', 'weixin', 'weixin1', 'private', 'fixed', null, 'all', 'unknown'],
+].map(([alias, platform, bot, kind, peer, topic, receive, send, segments]) => {
+  const channel = {
+    platform,
+    bot,
+    kind,
+    peer,
+    topic,
+    ...(segments ? { segments } : {}),
+  }
+  return { alias, on: alias, channel, key: channelKey(channel), receive, send }
 })
 
 export class Simulator {
+  #tree = scopes(examples, ({ on, receive, channel }) => ({
+    events:
+      channel.kind === 'private'
+        ? ['message']
+        : receive === 'all'
+          ? ['message', 'mention']
+          : ['mention'],
+    actions: ['reply', 'send'],
+    dryRunOnly: true,
+    ...this.run('capabilities', { on }),
+  }))
   #box
   #origins = new Map()
   #now
@@ -78,19 +120,15 @@ export class Simulator {
     }
   }
   watch({ on, match }, emit) {
-    const row = examples.find((x) => x.alias === on)
-    requireThat(row, 'unknown_channel')
-    requireThat(row.receive === 'all' || match === 'mention', 'outside_scope')
-    return this.#box.watch(row.channel, match, emit)
+    const row = this.#tree.resolve(on)
+    const filter = match ?? (row.receive === 'mention' ? 'mention' : 'message')
+    requireThat(this.#tree.list(on).events.includes(filter), 'outside_scope')
+    return this.#box.watch(row.channel, filter, emit)
   }
   run(action, params = {}) {
     this.sweep()
     const { on, subscription, consumer, match, eventId } = params
-    const target = () => {
-      const row = examples.find((x) => x.alias === on)
-      requireThat(row, 'unknown_channel')
-      return row
-    }
+    const target = () => this.#tree.resolve(on)
     switch (action) {
       case 'status':
         return { mode: 'simulation', connection: 'offline' }
@@ -105,27 +143,10 @@ export class Simulator {
             ...this.run('capabilities', { on: origin.alias, eventId }),
           }
         }
-        if (on === undefined) return this.run('bots.list')
-        if (examples.some((x) => x.channel.bot === on))
-          return this.run('channels.list', { bot: on })
-        const { receive } = target()
-        return {
-          on,
-          events: receive === 'all' ? ['message', 'mention'] : ['mention'],
-          actions: ['reply', 'send'],
-          dryRunOnly: true,
-          ...this.run('capabilities', { on }),
-        }
+        return this.#tree.list(on)
       }
       case 'bots.list':
-        return [
-          ...new Map(
-            examples.map(({ channel: { bot, platform } }) => [
-              bot,
-              { bot, platform },
-            ]),
-          ).values(),
-        ]
+        return this.#tree.list()
       case 'channels.list':
         return structuredClone(
           examples.filter(
@@ -147,6 +168,10 @@ export class Simulator {
         }
       }
       case 'subscriptions.create':
+        requireThat(
+          this.#tree.list(on).events?.includes(match),
+          'outside_scope',
+        )
         return this.#box.subscribe({
           subscription,
           consumer,
