@@ -11,7 +11,7 @@ export function operatorServer(token, runtime, simulated = false) {
     typeof token === 'string' && /^[a-zA-Z0-9_-]{32,128}$/.test(token),
     'set_world_token',
   )
-  const streams = new Set()
+  const streams = new Map()
   const service = createServer(
     { requestTimeout: 5000, headersTimeout: 5000 },
     async (req, res) => {
@@ -47,7 +47,7 @@ export function operatorServer(token, runtime, simulated = false) {
             if (!res.write(JSON.stringify({ simulated, data }) + '\n'))
               res.destroy()
           })
-          streams.add(res)
+          streams.set(res, params.on)
           res.once('close', () => {
             streams.delete(res)
             stop()
@@ -70,8 +70,9 @@ export function operatorServer(token, runtime, simulated = false) {
       }
     },
   )
-  service.on('gap', () => {
-    for (const stream of streams) stream.destroy()
+  service.on('gap', (affected) => {
+    for (const [stream, on] of streams)
+      if (!affected || affected(on)) stream.destroy()
   })
   service.once('listening', () => {
     const timer = setInterval(() => runtime.sweep(), 1000).unref()
