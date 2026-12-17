@@ -6,6 +6,53 @@ import { fileURLToPath } from 'node:url'
 import { qqPeer, qqReceiver } from '../src/qq-receiver.mjs'
 
 const token = 'd'.repeat(48)
+test('full visibility is per group, independent of reply, and requires observed evidence', async (t) => {
+  const { host, call } = await start(t, [
+    { ...channels[0], receive: 'all', reply: spec },
+    { ...channels[0], name: 'second', peer: qqPeer(appId, 'group', 'another') },
+  ])
+  const all = { ...spec, subscription: 'observe', match: 'message' }
+  assert.equal(host.receivesGroup('same-peer'), true)
+  assert.equal(host.receivesGroup('another'), false)
+  await assert.rejects(
+    call('subscriptions.create', { ...all, on: 'qq/second' }),
+    /outside_scope/,
+  )
+  await assert.rejects(
+    call('subscriptions.create', { ...spec, match: 'message' }),
+    /reply_requires_mention/,
+  )
+  for (const sub of [all, spec]) await call('subscriptions.create', sub)
+  const seen = async () => (await call('ls', { on: spec.on })).fullEventObserved
+  host.state('ready')
+  assert.equal(await seen(), false)
+  const sent = []
+  host.accept(
+    { ...event, full: true, mentioned: false, content: '@bot' },
+    async (t) => sent.push(t),
+  )
+  assert.equal(await seen(), true)
+  const a = await call('inbox.pull', all)
+  assert.equal(a.event.mentioned, false)
+  assert.equal(await call('inbox.pull', spec), null)
+  await assert.rejects(
+    call('reply', {
+      consumer: all.consumer,
+      subscription: all.subscription,
+      eventId: a.event.eventId,
+      deliveryId: a.deliveryId,
+      text: 'no',
+    }),
+  )
+  await call('inbox.ack', { ...all, deliveryId: a.deliveryId })
+  host.accept(event, async (t) => sent.push(t))
+  const b = await call('inbox.pull', spec)
+  assert.equal(b.event.eventId, a.event.eventId)
+  assert.equal(await call('inbox.pull', all), null)
+  assert.deepEqual(sent, [])
+  host.state('idle')
+  assert.equal(await seen(), false)
+})
 test('live CLI uses stdin and a specific outstanding receipt, never a bare event', async (t) => {
   const { host, call } = await start(t, [{ ...channels[0], reply: spec }])
   host.state('ready')

@@ -12,7 +12,12 @@ function resources(appId, channels) {
     Array.isArray(channels) && channels.length > 0 && channels.length <= 64,
     'invalid_channels',
   )
-  const rows = channels.map(({ name, kind, peer, reply }) => {
+  const rows = channels.map(({ name, kind, peer, reply, receive }) => {
+    requireThat(
+      receive === undefined ||
+        (kind === 'group' && ['all', 'mention'].includes(receive)),
+      'invalid_receive',
+    )
     requireThat(
       typeof peer === 'string' && /^[a-f0-9]{64}$/.test(peer),
       'invalid_peer',
@@ -24,7 +29,7 @@ function resources(appId, channels) {
       on: 'qq/' + id(name),
       channel,
       key,
-      events: [match],
+      events: receive === 'all' ? ['mention', 'message'] : [match],
       actions: reply === undefined ? [] : ['reply'],
       ...(reply === undefined
         ? {}
@@ -34,7 +39,7 @@ function resources(appId, channels) {
               consumer: id(reply.consumer),
             },
           }),
-      receive: match,
+      receive: receive ?? match,
     }
   })
   for (const k of ['on', 'key'])
@@ -51,6 +56,11 @@ export function qqReceiver(token, { appId, channels }, now = Date.now) {
   const enabled = rows.some((row) => row.reply)
   let inbox = new Inbox({ now })
   const permits = new Map()
+  const observed = new Set()
+  const describe = (row) =>
+    row.receive === 'all'
+      ? { ...row, fullEventObserved: observed.has(row.key) }
+      : row
   function sweep() {
     inbox.sweep()
     for (const [key, entry] of permits)
@@ -110,7 +120,7 @@ export function qqReceiver(token, { appId, channels }, now = Date.now) {
   }
   function selected({ on, match }) {
     const row = target(on)
-    requireThat(row.receive === match, 'outside_scope')
+    requireThat(row.events.includes(match), 'outside_scope')
     return row.channel
   }
   const service = operatorServer(token, {
@@ -132,10 +142,17 @@ export function qqReceiver(token, { appId, channels }, now = Date.now) {
           requireThat(p.eventId === undefined, 'read_only')
           if (p.on === undefined)
             return [{ bot: rows[0].channel.bot, platform: 'qq' }]
-          if (p.on === rows[0].channel.bot) return rows
-          return target(p.on)
-        case 'subscriptions.create':
+          if (p.on === rows[0].channel.bot) return rows.map(describe)
+          return describe(target(p.on))
+        case 'subscriptions.create': {
+          const row = target(p.on)
+          if (
+            row.channel.kind === 'group' &&
+            row.reply?.subscription === p.subscription
+          )
+            requireThat(p.match === 'mention', 'reply_requires_mention')
           return inbox.subscribe({ ...p, channel: selected(p) })
+        }
         case 'inbox.pull':
           return inbox.pull(p.subscription, p.consumer)
         case 'inbox.ack':
@@ -147,6 +164,8 @@ export function qqReceiver(token, { appId, channels }, now = Date.now) {
   })
   return {
     server: service,
+    receivesGroup: (openid) =>
+      source({ kind: 'group', openid })?.receive === 'all',
     owns: (event) => Boolean(source(event)?.reply),
     state(next) {
       requireThat(
@@ -160,6 +179,7 @@ export function qqReceiver(token, { appId, channels }, now = Date.now) {
       if (next === 'idle') {
         inbox = new Inbox({ now })
         permits.clear()
+        observed.clear()
         service.emit('gap')
       }
       connection = next
@@ -171,6 +191,10 @@ export function qqReceiver(token, { appId, channels }, now = Date.now) {
         const kind = event.kind === 'c2c' ? 'private' : event.kind
         const row = source(event)
         if (!row) return
+        const full = kind === 'group' && event.full === true
+        if (full && row.receive !== 'all') return
+        const mentioned =
+          kind === 'group' && (!full || event.mentioned === true)
         const { messageId, senderOpenid, content } = event
         for (const field of [event.openid, messageId, senderOpenid])
           requireThat(
@@ -183,21 +207,23 @@ export function qqReceiver(token, { appId, channels }, now = Date.now) {
           kind === 'group' || senderOpenid === event.openid,
           'invalid_sender',
         )
+        if (full) observed.add(row.key)
         const result = inbox.receive(
           {
             channel: row.channel,
             messageId: digest([row.key, messageId]),
             sender: digest([row.key, senderOpenid]),
-            mentioned: kind === 'group',
+            mentioned,
             self: false,
             text: content,
           },
-          kind === 'group' ? 'mention' : 'all',
+          kind === 'group' ? row.receive : 'all',
         )
         if (result.status === 'queued') {
           queued++
           if (
             row.reply &&
+            (kind === 'private' || mentioned) &&
             typeof send === 'function' &&
             !permits.has(result.eventId)
           ) {
