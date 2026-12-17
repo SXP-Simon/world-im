@@ -42,10 +42,33 @@ test('independent output options never fall through to a legacy host', async (t)
   for (const req of [
     daily,
     op('ls --status'),
+    op('set chat --session s2 --if-version 1'),
     op('set chat --scope fs1/dev --session s1 --back origin --emit none'),
   ])
     await assert.rejects(invokeHost(req, env), /denied/)
-  assert.deepEqual(urls, ['/v2/hook', '/v2/hook', '/v2/hook'])
+  assert.deepEqual(urls, Array(4).fill('/v2/hook'))
+})
+test('changing only the session supplies no defaults and cannot change any policy', () => {
+  const cmd = 'set chat --session s2 --if-version 1'
+  assert.deepEqual(op(cmd + ' --json'), {
+    op: 'set',
+    name: 'chat',
+    session: 's2',
+    version: 1,
+  })
+  for (const extra of [
+    '--share-context',
+    '--observe',
+    '--on mention',
+    '--back none',
+    '--split message',
+    '--emit none',
+    '--markdown',
+  ]) {
+    assert.throws(() => op(cmd + ' ' + extra), /session_change_only/)
+  }
+  assert.throws(() => op(cmd + ' --scope='), /scope_required/)
+  assert.throws(() => op('set chat --if-version 1'), /session_required/)
 })
 test('hook grammar keeps the authority and generation distinct', () => {
   assert.deepEqual(

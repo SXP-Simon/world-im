@@ -4,7 +4,9 @@ import { id, requireThat } from './event.mjs'
 export const hookHelp = [
   'world hook ls [--scope <path>] [--session <id>] [--messages|--status|--current]',
   'world hook set <name> --scope <path> --session <id> [--on mention|message|none] [--back origin|scope|none] [--emit final|each|none] [--split message|line] [--markdown] [--observe] [--share-context] [--if-version <n>]',
+  'world hook set <name> --session <id> --if-version <n>  (change only the session)',
   'world hook rm <name> --if-version <n>',
+  'Compatibility helpers (create a session and update one binding):',
   'world hook rotate <name> --if-version <n>',
   'world hook rotate --current [--event <id>]',
 ].join('\n')
@@ -94,9 +96,18 @@ export function hookRequest([op, ...args]) {
     const n = version(v['if-version'])
     if (n !== undefined) request.version = n
     if (op === 'set') {
-      requireThat(v.scope && v.session, 'scope_and_session_required')
-      request.scope = v.scope
+      requireThat(v.session, 'session_required')
       request.session = id(v.session)
+      if (v.scope === undefined) {
+        requireThat(n !== undefined, 'version_required')
+        requireThat(
+          keys.every((k) => ['session', 'if-version', 'json'].includes(k)),
+          'session_change_only',
+        )
+        return { request, json: !!v.json }
+      }
+      requireThat(v.scope, 'scope_required')
+      request.scope = v.scope
       for (const [flag, values] of Object.entries({
         on: ['mention', 'message', 'none'],
         back: ['origin', 'none', 'scope'],
@@ -134,7 +145,8 @@ export async function invokeHost(request, env = process.env) {
     const extended =
       (request.op === 'ls' && request.status === true) ||
       (request.op === 'set' &&
-        (request.on === 'none' ||
+        (request.scope === undefined ||
+          request.on === 'none' ||
           request.back === 'scope' ||
           ['emit', 'split', 'markdown'].some((k) => Object.hasOwn(request, k))))
     response = await fetch(
