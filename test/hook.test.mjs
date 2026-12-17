@@ -41,10 +41,11 @@ test('independent output options never fall through to a legacy host', async (t)
   }
   for (const req of [
     daily,
+    op('ls --status'),
     op('set chat --scope fs1/dev --session s1 --back origin --emit none'),
   ])
     await assert.rejects(invokeHost(req, env), /denied/)
-  assert.deepEqual(urls, ['/v2/hook', '/v2/hook'])
+  assert.deepEqual(urls, ['/v2/hook', '/v2/hook', '/v2/hook'])
 })
 test('hook grammar keeps the authority and generation distinct', () => {
   assert.deepEqual(
@@ -61,6 +62,11 @@ test('hook grammar keeps the authority and generation distinct', () => {
       version: 2,
     },
   )
+  assert.deepEqual(op('ls --session s1 --status'), {
+    op: 'ls',
+    session: 's1',
+    status: true,
+  })
   assert.deepEqual(op('ls --session s1 --messages'), {
     op: 'ls',
     session: 's1',
@@ -88,6 +94,8 @@ test('hook grammar keeps the authority and generation distinct', () => {
     'rm chat --if-version 1 --if-version 2',
     'set chat --session s1',
     'ls --current --messages',
+    'ls --current --status',
+    'ls --messages --status',
     'ls --token xyz',
     'rotate --current --if-version 3',
     'rotate --event evt',

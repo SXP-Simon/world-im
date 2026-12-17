@@ -2,7 +2,7 @@ import { parseArgs } from 'node:util'
 import { id, requireThat } from './event.mjs'
 
 export const hookHelp = [
-  'world hook ls [--scope <path>] [--session <id>] [--messages] [--current]',
+  'world hook ls [--scope <path>] [--session <id>] [--messages|--status|--current]',
   'world hook set <name> --scope <path> --session <id> [--on mention|message|none] [--back origin|scope|none] [--emit final|each|none] [--split message|line] [--markdown] [--observe] [--share-context] [--if-version <n>]',
   'world hook rm <name> --if-version <n>',
   'world hook rotate <name> --if-version <n>',
@@ -10,7 +10,7 @@ export const hookHelp = [
 ].join('\n')
 
 const syntax = {
-  ls: ['scope', 'session', 'messages', 'current'],
+  ls: ['scope', 'session', 'messages', 'current', 'status'],
   set: [
     'scope',
     'session',
@@ -44,6 +44,7 @@ export function hookRequest([op, ...args]) {
     'share-context',
     'current',
     'messages',
+    'status',
     'markdown',
   ]
   const options = Object.fromEntries(
@@ -68,12 +69,14 @@ export function hookRequest([op, ...args]) {
   if (op === 'ls') {
     requireThat(
       positionals.length === 0 &&
-        !(v.current && (v.messages || v.scope !== undefined)),
+        !(v.current && (v.messages || v.scope !== undefined)) &&
+        !(v.status && (v.messages || v.current)),
       'invalid_arguments',
     )
     if (v.scope !== undefined) request.scope = v.scope
     if (v.session !== undefined) request.session = id(v.session)
     if (v.messages) request.messages = true
+    if (v.status) request.status = true
     if (v.current) request.current = true
   } else if (op === 'rotate' && v.current) {
     requireThat(
@@ -129,10 +132,11 @@ export async function invokeHost(request, env = process.env) {
     // Older hosts silently ignore unknown fields. Fail before mutating a
     // binding, especially when a caller explicitly disables output.
     const extended =
-      request.op === 'set' &&
-      (request.on === 'none' ||
-        request.back === 'scope' ||
-        ['emit', 'split', 'markdown'].some((k) => Object.hasOwn(request, k)))
+      (request.op === 'ls' && request.status === true) ||
+      (request.op === 'set' &&
+        (request.on === 'none' ||
+          request.back === 'scope' ||
+          ['emit', 'split', 'markdown'].some((k) => Object.hasOwn(request, k))))
     response = await fetch(
       'http://127.0.0.1:' + port + (extended ? '/v2/hook' : '/v1/hook'),
       {
