@@ -46,6 +46,12 @@ export class Simulator {
       if (entry.until <= this.#now()) this.#origins.delete(eventId)
     }
   }
+  watch({ on, match }, emit) {
+    const row = examples.find((x) => x.alias === on)
+    requireThat(row, 'unknown_channel')
+    requireThat(row.receive === 'all' || match === 'mention', 'outside_scope')
+    return this.#box.watch(row.channel, match, emit)
+  }
   run(action, params = {}) {
     this.sweep()
     const { on, subscription, consumer, match, eventId } = params

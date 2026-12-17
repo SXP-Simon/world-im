@@ -2,12 +2,15 @@
 import { demo } from './demo.mjs'
 import { parseArgs } from 'node:util'
 import { once } from 'node:events'
+import { Readable } from 'node:stream'
+import { createInterface } from 'node:readline'
 import { server } from './server.mjs'
 import { requireThat } from './event.mjs'
 
 // Named operands and flags, independent of the transport.
 const syntax = {
   ls: ['on?', 'event'],
+  watch: ['on', 'event once'],
   'bots.list': ['', ''],
   'channels.list': ['', 'bot'],
   capabilities: ['on', 'event'],
@@ -19,7 +22,7 @@ const syntax = {
   reply: ['', 'event dry-run'],
   send: ['on', 'dry-run'],
 }
-const flags = new Set(['mention', 'self', 'dry-run', 'json'])
+const flags = new Set(['mention', 'self', 'dry-run', 'json', 'once'])
 const words = (s) => s.split(' ').filter(Boolean)
 const { WORLD_TOKEN: token, WORLD_PORT: portText = '17473' } = process.env
 const port = Number(portText)
@@ -117,8 +120,15 @@ async function cli(argv) {
     on: v.on ?? params.on,
     bot: v.bot,
     consumer: v.consumer,
-    eventId: op === 'subscriptions.create' ? undefined : v.event,
-    match: op === 'subscriptions.create' ? v.event : undefined,
+    eventId: ['subscriptions.create', 'watch'].includes(op)
+      ? undefined
+      : v.event,
+    match:
+      op === 'watch'
+        ? (v.event ?? 'message')
+        : op === 'subscriptions.create'
+          ? v.event
+          : undefined,
     sender: v.sender,
     messageId: v.id,
     text: v.text,
@@ -141,6 +151,8 @@ async function cli(argv) {
         .replace(/^\uFEFF/, ''),
     )
   }
+  const controller = new AbortController()
+  const deadline = setTimeout(() => controller.abort(), 5000).unref()
   const response = await fetch('http://127.0.0.1:' + port + '/v1', {
     method: 'POST',
     headers: {
@@ -148,10 +160,42 @@ async function cli(argv) {
       authorization: 'Bearer ' + token,
     },
     body: JSON.stringify({ action: op, params }),
-    signal: AbortSignal.timeout(5000),
+    signal: controller.signal,
     redirect: 'error',
   })
+  if (op === 'watch' && response.ok) {
+    clearTimeout(deadline)
+    requireThat(
+      response.headers.get('content-type') === 'application/x-ndjson',
+      'invalid_stream',
+    )
+    const input = Readable.fromWeb(response.body)
+    const lines = createInterface({ input })
+    console.error(
+      JSON.stringify({
+        watching: params.on,
+        event: params.match,
+        simulated: true,
+      }),
+    )
+    try {
+      for await (const line of lines) {
+        const frame = JSON.parse(line)
+        if (
+          !process.stdout.write(
+            JSON.stringify(v.json ? frame.data : frame) + '\n',
+          )
+        )
+          await once(process.stdout, 'drain')
+        if (v.once) return
+      }
+      throw Error('watch_disconnected')
+    } finally {
+      input.destroy()
+    }
+  }
   const result = await response.json()
+  clearTimeout(deadline)
   requireThat(response.ok, result.error || 'service_error')
   console.log(
     JSON.stringify(v.json ? result.data : result, null, v.json ? 0 : 2),

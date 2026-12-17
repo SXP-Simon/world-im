@@ -8,7 +8,6 @@ export function server(token) {
     'set_world_token',
   )
   const sim = new Simulator()
-  const timer = setInterval(() => sim.sweep(), 1000).unref()
   const service = createServer(
     { requestTimeout: 5000, headersTimeout: 5000 },
     async (req, res) => {
@@ -36,6 +35,25 @@ export function server(token) {
           chunks.push(part)
         }
         const { action, params } = JSON.parse(Buffer.concat(chunks).toString())
+        if (action === 'watch') {
+          const stop = sim.watch(params, (event) => {
+            // A slow observer cannot buffer an unbounded backlog. Reliable
+            // delivery belongs to a separately acknowledged subscription.
+            if (
+              !res.write(
+                JSON.stringify({ simulated: true, data: event }) + '\n',
+              )
+            )
+              res.destroy()
+          })
+          res.once('close', stop)
+          res.writeHead(200, {
+            'content-type': 'application/x-ndjson',
+            'cache-control': 'no-store',
+          })
+          res.flushHeaders()
+          return
+        }
         const data = sim.run(action, params)
         send(200, { simulated: true, data })
       } catch (error) {
@@ -46,6 +64,9 @@ export function server(token) {
       }
     },
   )
-  service.once('close', () => clearInterval(timer))
+  service.once('listening', () => {
+    const timer = setInterval(() => sim.sweep(), 1000).unref()
+    service.once('close', () => clearInterval(timer))
+  })
   return service
 }

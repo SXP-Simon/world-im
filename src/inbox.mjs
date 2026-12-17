@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { channelKey, digest, id, message, requireThat } from './event.mjs'
 
 // Single process, one trusted local operator. Retain only admitted deliveries,
@@ -47,6 +48,25 @@ export class Inbox {
     }
   }
 
+  // Live taps use the same matching and dedup as queues, but own no cursor.
+  // A Symbol keeps the ephemeral registration unreachable via pull/ack.
+  watch(channel, match, emit) {
+    requireThat(match === 'message' || match === 'mention', 'invalid_match')
+    requireThat(this.#subscriptions.size < 64, 'subscription_limit')
+    const handle = Symbol()
+    this.#subscriptions.set(handle, {
+      spec: {
+        key: channelKey(channel),
+        subscription: randomUUID(),
+        consumer: 'watch',
+        match,
+      },
+      pending: new Map(),
+      emit,
+    })
+    return () => this.#subscriptions.delete(handle)
+  }
+
   receive(raw, scope) {
     this.sweep()
     const event = message(raw)
@@ -54,7 +74,7 @@ export class Inbox {
     if (scope !== 'all' && !(scope === 'mention' && event.mentioned))
       return { status: 'outside_scope' }
     const targets = []
-    for (const { spec, pending } of this.#subscriptions.values()) {
+    for (const { spec, pending, emit } of this.#subscriptions.values()) {
       if (
         spec.key !== event.key ||
         (spec.match === 'mention' && !event.mentioned)
@@ -65,16 +85,18 @@ export class Inbox {
       if (this.#seen.has(deliveryId)) continue
       targets.push({
         pending,
+        emit,
         packet: { consumer, subscription, deliveryId, event },
       })
     }
     if (!targets.length) return { status: 'no_new_delivery' }
     requireThat(this.#seen.size + targets.length <= 4096, 'capacity')
     const until = this.#now() + this.#ttl
-    for (const { pending, packet } of targets) {
+    for (const { pending, packet, emit } of targets) {
       this.#seen.set(packet.deliveryId, until)
-      pending.set(packet.deliveryId, { packet, until })
+      if (!emit) pending.set(packet.deliveryId, { packet, until })
     }
+    for (const { emit } of targets) if (emit) emit(structuredClone(event))
     return { status: 'queued', count: targets.length, eventId: event.eventId }
   }
 
