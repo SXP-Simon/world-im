@@ -24,8 +24,8 @@ const event = {
   content: 'hello',
 }
 
-async function start(t) {
-  const host = qqReceiver(token, { appId, channels })
+async function start(t, scope = channels, now) {
+  const host = qqReceiver(token, { appId, channels: scope }, now)
   host.server.listen(0, '127.0.0.1')
   await once(host.server, 'listening')
   t.after(() => {
@@ -51,6 +51,55 @@ async function start(t) {
   }
   return { host, call }
 }
+test('exclusive replies bind queue head, subscription, actor and original callback', async (t) => {
+  let clock = 0
+  const { host, call } = await start(
+    t,
+    [{ ...channels[0], reply: spec }, channels[1]],
+    () => clock,
+  )
+  host.state('ready')
+  assert.equal(host.owns(event), true)
+  assert.equal(host.owns({ ...event, kind: 'c2c' }), false)
+  const other = { ...spec, subscription: 'other' }
+  for (const p of [spec, other]) await call('subscriptions.create', p)
+  const sent = []
+  const accept = (messageId, send) => host.accept({ ...event, messageId }, send)
+  const request = async (p) => {
+    const d = await call('inbox.pull', p)
+    return {
+      subscription: p.subscription,
+      consumer: p.consumer,
+      deliveryId: d.deliveryId,
+      eventId: d.event.eventId,
+      text: 'ok',
+    }
+  }
+  accept('a', async (text) => sent.push('a' + text))
+  accept('b', async () => {
+    throw Error('private diagnostic')
+  })
+  const a = await request(spec)
+  for (const bad of [
+    await request(other),
+    { ...a, openid: 'elsewhere' },
+    { ...a, eventId: 'wrong' },
+  ])
+    await assert.rejects(call('reply', bad))
+  const race = await Promise.allSettled([call('reply', a), call('reply', a)])
+  assert.equal(race.filter((x) => x.status === 'fulfilled').length, 1)
+  assert.deepEqual(sent, ['aok'])
+  await call('inbox.ack', a)
+  const b = await request(spec)
+  await assert.rejects(call('reply', b), /reply_unconfirmed/)
+  await assert.rejects(call('reply', b), /no_reply_permit/)
+  await call('inbox.ack', b)
+  accept('c', async () => sent.push('late'))
+  const c = await request(spec)
+  clock = 60000
+  await assert.rejects(call('reply', c), /no_reply_permit/)
+  assert.deepEqual(sent, ['aok'])
+})
 test('real listener has no injection, download, send or expansion of group scope', async (t) => {
   const { call } = await start(t)
   for (const action of [

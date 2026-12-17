@@ -59,7 +59,7 @@ export function operatorServer(token, runtime, simulated = false) {
           res.flushHeaders()
           return
         }
-        const data = runtime.run(action, params)
+        const data = await runtime.run(action, params)
         send(200, { simulated, data })
       } catch (error) {
         const message = error instanceof Error ? error.message : ''

@@ -12,7 +12,7 @@ function resources(appId, channels) {
     Array.isArray(channels) && channels.length > 0 && channels.length <= 64,
     'invalid_channels',
   )
-  const rows = channels.map(({ name, kind, peer }) => {
+  const rows = channels.map(({ name, kind, peer, reply }) => {
     requireThat(
       typeof peer === 'string' && /^[a-f0-9]{64}$/.test(peer),
       'invalid_peer',
@@ -25,7 +25,15 @@ function resources(appId, channels) {
       channel,
       key,
       events: [match],
-      actions: [],
+      actions: reply === undefined ? [] : ['reply'],
+      ...(reply === undefined
+        ? {}
+        : {
+            reply: {
+              subscription: id(reply.subscription),
+              consumer: id(reply.consumer),
+            },
+          }),
       receive: match,
     }
   })
@@ -38,9 +46,59 @@ function resources(appId, channels) {
 }
 
 // Only the host can feed normalized gateway events. No HTTP path to accept().
-export function qqReceiver(token, { appId, channels }) {
+export function qqReceiver(token, { appId, channels }, now = Date.now) {
   const rows = resources(appId, channels)
-  let inbox = new Inbox()
+  const enabled = rows.some((row) => row.reply)
+  let inbox = new Inbox({ now })
+  const permits = new Map()
+  function sweep() {
+    inbox.sweep()
+    for (const [key, entry] of permits)
+      if (entry.until <= now()) permits.delete(key)
+  }
+  function source(event) {
+    if (event.kind !== 'c2c' && event.kind !== 'group') return
+    const kind = event.kind === 'group' ? 'group' : 'private'
+    const peer = qqPeer(appId, kind, event.openid)
+    return rows.find((x) => x.channel.kind === kind && x.channel.peer === peer)
+  }
+  async function reply({
+    subscription,
+    consumer,
+    deliveryId,
+    eventId,
+    text,
+    ...extra
+  }) {
+    requireThat(enabled, 'read_only')
+    requireThat(connection === 'ready', 'not_ready')
+    requireThat(
+      !Object.keys(extra).length &&
+        typeof text === 'string' &&
+        text.trim().length > 0 &&
+        text.length <= 1500,
+      'invalid_reply',
+    )
+    sweep()
+    const next = inbox.pull(subscription, consumer)
+    const permit = permits.get(eventId)
+    requireThat(
+      permit &&
+        permit.subscription === subscription &&
+        permit.consumer === consumer &&
+        next?.deliveryId === deliveryId &&
+        next.event.eventId === eventId,
+      'no_reply_permit',
+    )
+    // A timeout can occur after QQ accepted the message. Never retry a send.
+    permits.delete(eventId)
+    try {
+      await permit.send(text)
+    } catch {
+      throw Error('reply_unconfirmed')
+    }
+    return { replied: eventId }
+  }
   let connection = 'idle'
   let gaps = 0
   let rejected = 0
@@ -56,12 +114,20 @@ export function qqReceiver(token, { appId, channels }) {
     return row.channel
   }
   const service = operatorServer(token, {
-    sweep: () => inbox.sweep(),
+    sweep,
     watch: (params, emit) => inbox.watch(selected(params), params.match, emit),
     run(action, p = {}) {
       switch (action) {
         case 'status':
-          return { mode: 'qq-read-only', connection, gaps, rejected, queued }
+          return {
+            mode: enabled ? 'qq-origin-reply' : 'qq-read-only',
+            connection,
+            gaps,
+            rejected,
+            queued,
+          }
+        case 'reply':
+          return reply(p)
         case 'ls':
           requireThat(p.eventId === undefined, 'read_only')
           if (p.on === undefined)
@@ -81,6 +147,7 @@ export function qqReceiver(token, { appId, channels }) {
   })
   return {
     server: service,
+    owns: (event) => Boolean(source(event)?.reply),
     state(next) {
       requireThat(
         ['connecting', 'ready', 'interrupted', 'idle'].includes(next),
@@ -91,21 +158,18 @@ export function qqReceiver(token, { appId, channels }) {
         service.emit('gap')
       }
       if (next === 'idle') {
-        inbox = new Inbox()
+        inbox = new Inbox({ now })
+        permits.clear()
         service.emit('gap')
       }
       connection = next
     },
-    accept(event) {
+    accept(event, send) {
       if (connection !== 'ready') return
       try {
         // The transport normalizes only C2C and GROUP_AT_MESSAGE_CREATE.
         const kind = event.kind === 'c2c' ? 'private' : event.kind
-        if (event.kind !== 'c2c' && event.kind !== 'group') return
-        const peer = qqPeer(appId, kind, event.openid)
-        const row = rows.find(
-          (x) => x.channel.kind === kind && x.channel.peer === peer,
-        )
+        const row = source(event)
         if (!row) return
         const { messageId, senderOpenid, content } = event
         for (const field of [event.openid, messageId, senderOpenid])
@@ -130,7 +194,20 @@ export function qqReceiver(token, { appId, channels }) {
           },
           kind === 'group' ? 'mention' : 'all',
         )
-        if (result.status === 'queued') queued++
+        if (result.status === 'queued') {
+          queued++
+          if (
+            row.reply &&
+            typeof send === 'function' &&
+            !permits.has(result.eventId)
+          ) {
+            permits.set(result.eventId, {
+              ...row.reply,
+              send,
+              until: now() + 60000,
+            })
+          }
+        }
       } catch {
         rejected++
       }
