@@ -189,10 +189,13 @@ async function cli(argv) {
           await once(process.stdout, 'drain')
         if (v.once) return
       }
+    } catch (error) {
+      if (error instanceof SyntaxError) throw Error('invalid_stream')
       throw Error('watch_disconnected')
     } finally {
       input.destroy()
     }
+    throw Error('watch_disconnected')
   }
   const result = await response.json()
   clearTimeout(deadline)
@@ -206,7 +209,7 @@ cli(process.argv.slice(2)).catch((err) => {
     err.code === 'EADDRINUSE'
       ? 'port_in_use'
       : err.cause?.code === 'ECONNREFUSED'
-        ? 'start_world_serve'
+        ? 'receiver_unavailable'
         : /^[a-z_]+$/.test(err.message)
           ? err.message
           : 'invalid_request'

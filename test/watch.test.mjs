@@ -41,55 +41,68 @@ test('live listeners release capacity and never acknowledge a named subscription
   assert.equal(s.run('ls', { eventId: events[0].eventId }).reply, 'allowed')
 })
 
-test(
-  'watch --once streams just the event on stdout, then releases its socket',
-  { timeout: 15000 },
-  async (t) => {
-    const token = randomBytes(32).toString('hex')
-    const s = server(token)
-    s.listen(0, '127.0.0.1')
-    await once(s, 'listening')
-    const port = String(s.address().port)
-    const child = spawn(
-      process.execPath,
-      [
-        fileURLToPath(new URL('../src/cli.mjs', import.meta.url)),
-        'watch',
-        spec.on,
-        '--event',
-        'mention',
-        '--once',
-        '--json',
-      ],
-      {
-        env: { ...process.env, WORLD_TOKEN: token, WORLD_PORT: port },
-        windowsHide: true,
-      },
-    )
-    t.after(() => {
-      child.kill()
-      s.close()
-      s.closeAllConnections()
-    })
-    const exit = once(child, 'close')
-    let output = ''
-    child.stdout.setEncoding('utf8').on('data', (part) => (output += part))
-    const [ready] = await once(child.stderr, 'data', {
-      signal: AbortSignal.timeout(8000),
-    })
-    assert.equal(JSON.parse(ready).watching, spec.on)
-    const res = await fetch('http://127.0.0.1:' + port + '/v1', {
-      method: 'POST',
-      headers: {
-        authorization: 'Bearer ' + token,
-        'content-type': 'application/json',
-      },
-      body: JSON.stringify({ action: 'demo.inject', params: input }),
-    })
-    const sent = await res.json()
-    assert.equal(sent.data.count, 1)
-    assert.equal((await exit)[0], 0)
-    assert.equal(JSON.parse(output).text, input.text)
-    assert.equal(JSON.parse(output).eventId, sent.data.eventId)
-  },
-)
+for (const single of [true, false])
+  test(
+    single
+      ? 'watch --once streams just the event on stdout, then releases its socket'
+      : 'continuous watch reports receiver shutdown as a gap, never a successful EOF',
+    { timeout: 15000 },
+    async (t) => {
+      const token = randomBytes(32).toString('hex')
+      const s = server(token)
+      s.listen(0, '127.0.0.1')
+      await once(s, 'listening')
+      const port = String(s.address().port)
+      const child = spawn(
+        process.execPath,
+        [
+          fileURLToPath(new URL('../src/cli.mjs', import.meta.url)),
+          'watch',
+          spec.on,
+          '--event',
+          'mention',
+          ...(single ? ['--once'] : []),
+          '--json',
+        ],
+        {
+          env: { ...process.env, WORLD_TOKEN: token, WORLD_PORT: port },
+          windowsHide: true,
+        },
+      )
+      t.after(() => {
+        child.kill()
+        s.close()
+        s.closeAllConnections()
+      })
+      const exit = once(child, 'close')
+      let output = ''
+      child.stdout.setEncoding('utf8').on('data', (part) => (output += part))
+      const [ready] = await once(child.stderr, 'data', {
+        signal: AbortSignal.timeout(8000),
+      })
+      assert.equal(JSON.parse(ready).watching, spec.on)
+      let errors = ''
+      child.stderr.setEncoding('utf8').on('data', (part) => (errors += part))
+      const received = once(child.stdout, 'data')
+      const res = await fetch('http://127.0.0.1:' + port + '/v1', {
+        method: 'POST',
+        headers: {
+          authorization: 'Bearer ' + token,
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({ action: 'demo.inject', params: input }),
+      })
+      const sent = await res.json()
+      assert.equal(sent.data.count, 1)
+      await received
+      if (!single) {
+        s.close()
+        s.closeAllConnections()
+      }
+      assert.equal((await exit)[0], single ? 0 : 1)
+      if (!single)
+        assert.deepEqual(JSON.parse(errors), { error: 'watch_disconnected' })
+      assert.equal(JSON.parse(output).text, input.text)
+      assert.equal(JSON.parse(output).eventId, sent.data.eventId)
+    },
+  )
