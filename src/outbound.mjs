@@ -81,7 +81,18 @@ export function outbound(now) {
           idempotencyKey,
         })
         return { sent: idempotencyKey, scopeId }
-      } catch {
+      } catch (error) {
+        if (
+          [
+            'send_denied',
+            'send_rate_limited',
+            'permission_unavailable',
+            'permission_changed',
+            'permission_rate_limited',
+            'target_unknown',
+          ].includes(error?.message)
+        )
+          throw Error(error.message)
         throw Error('send_unconfirmed')
       }
     },

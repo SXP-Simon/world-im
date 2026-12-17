@@ -7,8 +7,13 @@ export function qqAccess(rows, channels, source, now) {
   const entries = new Map()
   let client
   const reads = { group: [], c2c: [] }
+  const sends = { group: [], c2c: [] }
   for (const [i, row] of rows.entries()) {
-    const { permissions = false, targetOpenid } = channels[i]
+    const { send = false, permissions = send, targetOpenid } = channels[i]
+    requireThat(
+      typeof send === 'boolean' && (!send || permissions === true),
+      'invalid_send',
+    )
     requireThat(typeof permissions === 'boolean', 'invalid_permissions')
     const kind = row.channel.kind === 'group' ? 'group' : 'c2c'
     if (targetOpenid !== undefined)
@@ -19,6 +24,8 @@ export function qqAccess(rows, channels, source, now) {
     if (!permissions) continue
     entries.set(row, {
       kind,
+      send,
+      attempts: [],
       seed: targetOpenid,
       openid: targetOpenid,
       version: 0,
@@ -27,6 +34,20 @@ export function qqAccess(rows, channels, source, now) {
     })
     reset(row)
   }
+  function advertise(row) {
+    const e = entries.get(row)
+    row.actions = row.actions.filter((a) => a !== 'send')
+    delete row.output.scope
+    if (
+      e.send &&
+      client?.sendProactive &&
+      e.openid &&
+      row.permissions.proactive !== 'denied'
+    ) {
+      row.actions.push('send')
+      row.output.scope = { maxMessages: 1, maxChars: 1500, markdown: false }
+    }
+  }
   function reset(row) {
     const e = entries.get(row)
     e.version++
@@ -34,7 +55,9 @@ export function qqAccess(rows, channels, source, now) {
       proactive: 'unknown',
       ...(e.kind === 'group' ? { receive: 'unknown' } : {}),
       targetKnown: !!e.openid,
+      localSend: e.send,
     }
+    advertise(row)
   }
   function update(row, values, origin) {
     const e = entries.get(row)
@@ -48,6 +71,7 @@ export function qqAccess(rows, channels, source, now) {
       row.permissions.receiveSource = origin
     }
     row.permissions.updatedAt = now()
+    advertise(row)
   }
   function remember(row, openid) {
     const e = entries.get(row)
@@ -59,8 +83,9 @@ export function qqAccess(rows, channels, source, now) {
       return
     e.openid = openid
     row.permissions.targetKnown = true
+    advertise(row)
   }
-  async function permissions(row) {
+  async function refresh(row) {
     const e = entries.get(row)
     requireThat(e && client, 'permission_unavailable')
     requireThat(e.openid, 'target_unknown')
@@ -80,6 +105,7 @@ export function qqAccess(rows, channels, source, now) {
       // A failed proactive check must not widen a known receive restriction.
       row.permissions.proactive = 'unknown'
       delete row.permissions.proactiveSource
+      advertise(row)
       throw Error(
         error?.message === 'send_rate_limited'
           ? 'permission_rate_limited'
@@ -88,11 +114,48 @@ export function qqAccess(rows, channels, source, now) {
     }
     requireThat(e.version === version, 'permission_changed')
     update(row, data, 'query')
-    return { ...row.permissions }
+    return { snapshot: { ...row.permissions }, revision: e.version }
+  }
+  // Count dispatch attempts, including ambiguous outcomes. QQ remains the
+  // authority on shared quotas outside this process.
+  function reserve(e) {
+    const time = now(),
+      global = sends[e.kind],
+      local = e.attempts
+    while (global.length && global[0] <= time - 60000) global.shift()
+    while (local.length && local[0] <= time - 86400000) local.shift()
+    requireThat(
+      global.length < 30 &&
+        (e.kind === 'group' ||
+          global.at(-5) === undefined ||
+          global.at(-5) <= time - 1000) &&
+        local.length < 1000 &&
+        (local.at(-20) === undefined || local.at(-20) <= time - 60000),
+      'send_rate_limited',
+    )
+    global.push(time)
+    local.push(time)
+  }
+  async function dispatch(row, { text }) {
+    const e = entries.get(row)
+    requireThat(e?.send && client?.sendProactive, 'send_denied')
+    const { snapshot, revision } = await refresh(row)
+    const current = () =>
+      e.version === revision && row.permissions.proactive === 'allowed'
+    requireThat(snapshot.proactive === 'allowed' && current(), 'send_denied')
+    reserve(e)
+    try {
+      await client.sendProactive(e.kind, e.openid, text, current)
+    } catch (error) {
+      if (error?.message === 'send_denied' && current())
+        update(row, { allow: false }, 'send')
+      throw error
+    }
   }
   return {
+    dispatch: [...entries.values()].some((e) => e.send) ? dispatch : undefined,
     remember,
-    permissions,
+    permissions: async (row) => (await refresh(row)).snapshot,
     receive(row) {
       return (
         row.receive === 'all' && row.permissions?.receive !== 'only_mention'
@@ -110,6 +173,7 @@ export function qqAccess(rows, channels, source, now) {
     },
     access(value) {
       client = value
+      for (const row of entries.keys()) advertise(row)
     },
     permission(event) {
       if (!client) return

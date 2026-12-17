@@ -128,7 +128,12 @@ export function qqReceiver(
   const access = qqAccess(rows, channels, source, now)
   const base = receiver(token, {
     permissions: access.permissions,
-    mode: enabled ? 'qq-origin-reply' : 'qq-read-only',
+    dispatch: access.dispatch,
+    mode: access.dispatch
+      ? 'qq-proactive'
+      : enabled
+        ? 'qq-origin-reply'
+        : 'qq-read-only',
     now,
     rows,
     validateSubscription(row, p) {
