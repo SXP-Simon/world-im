@@ -1,3 +1,4 @@
+import { outbound } from './outbound.mjs'
 import { scopes } from './scopes.mjs'
 import { digest, id, requireThat } from './event.mjs'
 import { Inbox } from './inbox.mjs'
@@ -8,9 +9,10 @@ import { operatorServer } from './server.mjs'
 // platform handles. Only this local runtime can issue and consume receipts.
 export function receiver(
   token,
-  { rows, mode, validateSubscription, now = Date.now },
+  { rows, mode, validateSubscription, dispatch, now = Date.now },
 ) {
   const enabled = rows.some((row) => row.reply)
+  const output = outbound(now)
   let inbox = new Inbox({ now })
   const recent = new Recent(now)
   const permits = new Map()
@@ -21,6 +23,7 @@ export function receiver(
       ? { ...row, fullEventObserved: observed.has(row.key) }
       : row
   function sweep() {
+    output.sweep()
     inbox.sweep()
     recent.sweep()
     for (const [key, entry] of readers)
@@ -33,6 +36,7 @@ export function receiver(
     const permit = permits.get(packet.event.eventId)
     if (
       permit?.send &&
+      !permit.busy &&
       permit.subscription === packet.subscription &&
       permit.consumer === packet.consumer &&
       permit.until > now()
@@ -45,6 +49,8 @@ export function receiver(
     deliveryId,
     eventId,
     text,
+    markdown,
+    idempotencyKey,
     ...extra
   }) {
     requireThat(enabled, 'read_only')
@@ -66,17 +72,7 @@ export function receiver(
         text.length <= permit.limits.maxChars,
       'no_reply_permit',
     )
-    // A timeout can occur after the platform accepted the message.
-    // Retain the spent marker until acknowledgement/expiry. A second copy
-    // delivered to a newly added observer cannot revive the old callback.
-    const send = permit.send
-    permit.send = undefined
-    try {
-      await send(text)
-    } catch {
-      throw Error('reply_unconfirmed')
-    }
-    return { replied: eventId }
+    return output.reply(permit, { eventId, text, markdown, idempotencyKey })
   }
   let connection = 'idle'
   async function readMedia({
@@ -149,6 +145,10 @@ export function receiver(
             rejected,
             queued,
           }
+        case 'send':
+          requireThat(typeof dispatch === 'function', 'read_only')
+          requireThat(connection === 'ready', 'not_ready')
+          return output.send(target(p.on), dispatch, p)
         case 'reply':
           return reply(p)
         case 'media.read':
@@ -288,6 +288,7 @@ export function receiver(
             permits.set(result.eventId, {
               ...row.reply,
               limits: row.output.origin,
+              count: 0,
               send,
               until: now() + row.output.origin.ttlMs,
             })
