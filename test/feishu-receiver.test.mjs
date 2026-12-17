@@ -215,3 +215,47 @@ test('route bounded parts by original message, send only to an explicitly enable
   host.state('idle')
   assert.throws(() => call('send', send), /not_ready/)
 })
+test('opt-in reactions use a separate pending receipt and cannot grant text replies', async () => {
+  const reactions = {
+    subscription: 'react',
+    consumer: 'op',
+    choices: ['THUMBSUP'],
+  }
+  for (const choices of [[], ['OK', 'OK'], ['invalid value']])
+    assert.throws(
+      () => setup([{ ...thread, reactions: { ...reactions, choices } }]),
+      /invalid_reactions/,
+    )
+  const { host, call, sent } = setup([
+    { ...thread, reactions, reply: undefined },
+  ])
+  const row = call('ls', { on: scope })
+  assert.deepEqual(row.actions, ['reaction.add'])
+  assert.deepEqual(row.output, {})
+  const spec = { ...reactions, on: scope, match: 'mention' }
+  assert.throws(
+    () => call('subscriptions.create', { ...spec, match: 'message' }),
+    /action_filter_required/,
+  )
+  call('subscriptions.create', spec)
+  host.accept(event)
+  const [p] = call('inbox.pending', spec)
+  assert.equal(p.replyAvailable, false)
+  const request = {
+    on: scope,
+    scopeId: row.key,
+    name: 'reaction.add',
+    eventId: p.event.eventId,
+    subscription: p.subscription,
+    consumer: p.consumer,
+    deliveryId: p.deliveryId,
+    value: 'THUMBSUP',
+  }
+  await assert.rejects(
+    call('extensions.call', { ...request, value: 'OK' }),
+    /invalid_choice/,
+  )
+  await call('extensions.call', request)
+  await assert.rejects(call('extensions.call', request), /no_action_permit/)
+  assert.deepEqual(sent, [{ messageId: 'om_msg', reaction: 'THUMBSUP' }])
+})

@@ -21,6 +21,7 @@ function catalog({ appId, tenantKey, alias = 'fs', channels }) {
       threadId,
       thread,
       reply,
+      reactions,
       send = false,
       controllers = [],
       kind = 'group',
@@ -68,6 +69,28 @@ function catalog({ appId, tenantKey, alias = 'fs', channels }) {
     const key = channelKey(channel)
     routes.set(key, { chatId, threadId, controllers: new Set(controllers) })
     const match = group ? 'mention' : 'message'
+    let extension
+    if (reactions !== undefined) {
+      const choices = reactions?.choices
+      requireThat(
+        receive !== 'none' &&
+          Array.isArray(choices) &&
+          choices.length > 0 &&
+          choices.length <= 32 &&
+          choices.every(
+            (v) => typeof v === 'string' && /^[A-Z][A-Z0-9_]{0,31}$/.test(v),
+          ) &&
+          new Set(choices).size === choices.length,
+        'invalid_reactions',
+      )
+      extension = {
+        name: 'reaction.add',
+        choices: [...choices],
+        match,
+        subscription: id(reactions.subscription),
+        consumer: id(reactions.consumer),
+      }
+    }
     const events =
       receive === 'none'
         ? []
@@ -81,7 +104,12 @@ function catalog({ appId, tenantKey, alias = 'fs', channels }) {
       events,
       receive,
       recent: capacity(c.recent),
-      actions: [...(reply ? ['reply'] : []), ...(send ? ['send'] : [])],
+      actions: [
+        ...(reply ? ['reply'] : []),
+        ...(send ? ['send'] : []),
+        ...(extension ? [extension.name] : []),
+      ],
+      ...(extension ? { extensions: [extension] } : {}),
       output: {
         ...(reply ? { origin: { ...limits, on: [match], ttlMs: 60000 } } : {}),
         ...(send ? { scope: { ...limits } } : {}),
@@ -136,6 +164,12 @@ export function feishuReceiver(token, config, now = Date.now) {
     mode: 'feishu',
     now,
     validateSubscription(row, p) {
+      for (const action of row.extensions ?? [])
+        if (action.subscription === p.subscription)
+          requireThat(
+            action.match === p.match && action.consumer === p.consumer,
+            'action_filter_required',
+          )
       if (row.reply?.subscription === p.subscription)
         requireThat(
           row.output.origin.on.includes(p.match),
@@ -198,8 +232,26 @@ export function feishuReceiver(token, config, now = Date.now) {
         const route = routes.get(row.key)
         const messageId = id(e.messageId)
         const owner = client
+        const action = row.extensions?.[0]
+        const extra =
+          action && (!group || mentioned)
+            ? {
+                subscription: action.subscription,
+                consumer: action.consumer,
+                calls: new Map([
+                  [
+                    action.name,
+                    (reaction) => {
+                      requireThat(owner === client, 'receiver_changed')
+                      return owner.send({ messageId, reaction })
+                    },
+                  ],
+                ]),
+              }
+            : undefined
         return {
           row,
+          extra,
           full: group && !mentioned,
           event: {
             messageId: digest([row.key, messageId]),
