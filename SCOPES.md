@@ -36,12 +36,37 @@ world call send qq1/dev --dry-run
 | `world ls [scope]` | 纯目录列直接子项。可操作范围额外描述 channel、key、events、actions、children |
 | `world ls --scope-id <key>` | 按稳定键查找当前路径。另传路径时两者必须一致 |
 | `world ls <scope> --messages [--limit 20] [--since 1h]` | 只读取本范围已授权的内存窗口，不创建订阅、不推进确认位置 |
+| `world ls <scope> --messages 20 --source platform --scope-id <key>` | 显式向支持的适配器查询一页。不能拿本地记录替代平台结果 |
 | `world ls <scope> --event <id>` | QQ 查询仍在待确认队列里的本范围事件，被允许的动作可能为空。模拟器返回离线原事件能力 |
 | `world watch <scope> [--event mention] --json` | 监听当前可见事件，每行一个 JSON，含 scope、scopeId、type、eventId。Ctrl+C 结束。断线报错，恢复后需要重新监听 |
 | `world call send <scope> --dry-run` | 模拟主动外发。QQ 真实运行时没有暴露这项主动发送能力 |
 | `world call reply --event <id> --dry-run` | 模拟回复，必须有原事件。只有订阅或监听实际命中的事件有模拟回执 |
 
-**监听与查询**　watch 只活在当前进程中。省略过滤条件时，点名群只收点名，全量群按实际可见范围接收普通消息与点名。自己发的、范围外的消息不进入最近消息缓存。模拟器每个范围保留 32 条，QQ 需逐范围显式设置 recent。最多 100 条、1 小时，离开绑定或服务退出时清空。结果按接收顺序返回，标出 source=local、coverage 和 complete=false。返回空数组只说明本地窗口里没有符合条件的记录。recent_disabled 表示未开启，container_only 表示不是可读取的会话。此版本没有远端拉取历史的实现。
+**监听与查询**　watch 只活在当前进程中。省略过滤条件时，点名群只收点名，全量群按实际可见范围接收普通消息与点名。自己发的、范围外的消息不进入最近消息缓存。模拟器每个范围保留 32 条，QQ 需逐范围显式设置 recent。最多 100 条、1 小时，离开绑定或服务退出时清空。结果按接收顺序返回，标出 source=local、coverage 和 complete=false。返回空数组只说明本地窗口里没有符合条件的记录。recent_disabled 表示未开启，container_only 表示不是可读取的会话。
+
+### 查的是哪一份历史
+
+查询不需要绑定或创建 Penguin 会话。先查看具体位置的 `key` 和 `history`，再发起查询。下面假设已经部署[支持话题查询的飞书接收端](https://github.com/SXP-Simon/penguin-harness/blob/feat/world-receiver/plugins/world-receiver/FEISHU.md)，且管理员明确开启了这个话题的 `history`。
+
+```sh
+world ls fs1/team/thread/42 --json
+world ls fs1/team/thread/42 --messages 20 --source local --scope-id <key>
+world ls fs1/team/thread/42 --messages 20 --source platform --scope-id <key>
+```
+
+- `local` 是默认值，读取 World 的临时窗口。`platform` 才调用平台 API，必须带同一位置的路径和稳定键，不支持 `--since`。账号和父目录不能代替目标话题。
+- 平台一次查询最近 1 到 50 条，默认 20。当前飞书实现按时间正序返回这一页内未撤回的文本。`omitted` 统计页内非文本、已撤回或空白等省略项，`hasMore` 表示平台还有后续页。`complete: false` 表示不能推断全部群历史。
+- 结果中的 `ref` 仅供识别历史行，不能换取发送凭据。不生成 Event，不进入订阅、旁听、缓存或 Session。Penguin 的会话历史由宿主单独管理。
+
+| 结果 | 下一步 |
+| --- | --- |
+| 成功返回空 `messages` | 查看 `source`、`coverage`、`omitted` 与 `hasMore`，只判断本次读取 |
+| `history_unsupported` | 该适配器或当前版本没有此能力。例如本项目的 QQ 接入和离线模拟器 |
+| `history_not_enabled` / `history_denied` | 分别检查本地话题配置、已识别的平台权限或可见性拒绝 |
+| `scope_mismatch` / `history_scope_unconfirmed` | 路径与键冲突，或未能逐条核对群和话题。不会退回父群 |
+| `not_ready` / `history_busy` / `history_unavailable` | 连接未就绪、同一位置查询中、请求失败或回包不能验证。均不表示历史为空 |
+
+可在本地运行 `node --test test/history.test.mjs test/feishu-history.test.mjs`，无需凭据。前者只使用独立的查询适配器，后者使用模拟数据。
 
 **动作与回执**　真实 QQ 原处回复还需本地操作员权限、订阅、消费者、当前投递及原事件，正文由标准输入提供。仅事件 ID、watch 输出或历史记录均不能用于发信。下面的第一行会真实发出回复，只应由有授权的原消费者执行。不要另开进程抢占 im serve 正在消费的队列。
 
