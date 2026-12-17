@@ -4,6 +4,26 @@
 
 ## 先检查接收模式
 
+### 四平台离线对照
+
+在 World 根目录用构建好的 [Penguin Trigger](https://github.com/SXP-Simon/penguin-harness/pull/2) 运行。无需 QQ 登录、令牌或模型。脚本把四个来源都投递两次，再倒序消费，核对去重、会话、原处回复计划和确认后的空队列。
+
+```powershell
+node --test
+node examples/platform-smoke.mjs ../penguin-world-trigger/packages/cli/dist/penguin.js
+```
+
+| 样例 | World 资源名 | 测试重点 |
+| --- | --- | --- |
+| [QQ](examples/qq-mention.json) | qq1/dev | 群点名和私聊分开 |
+| [Telegram](examples/tg-topic.json) | tg1/team/topic/42 | 同群不同话题 |
+| [飞书](examples/lark-mention.json) | lark1/team、lark1/me | 应用、租户与点名对象 |
+| [Discord](examples/discord-mention.json) | dc1/team、dc1/me | 字符串 ID、频道与机器人消息 |
+
+设计对照了 AstrBot 的[飞书消息处理](https://github.com/AstrBotDevs/AstrBot/blob/a3f2be5fc81fd75d316166a5110af7ee8ba8f800/astrbot/core/platform/sources/lark/lark_adapter.py#L620-L649)与 [Discord 会话映射](https://github.com/AstrBotDevs/AstrBot/blob/a3f2be5fc81fd75d316166a5110af7ee8ba8f800/astrbot/core/platform/sources/discord/discord_platform_adapter.py#L265-L299)。[解码器](src/adapters.mjs)只解析本地夹具。群点名取结构化字段，私聊仅限样例绑定的频道。新增两平台没有使用真实凭据，未覆盖回调验签、网关维护、频道权限、附件和真实发送。
+
+### QQ 接收端
+
 [Penguin 连接配置与真机记录](https://github.com/SXP-Simon/penguin-harness/blob/feat/world-receiver/plugins/world-receiver/QQ.md) · [QQ 运行时](src/qq-receiver.mjs) · [事件字段](contract/README.md)
 
 在已配置本地令牌和端口的客户端执行 `node src/cli.mjs status --json`。下面的命令要求宿主启用真实模式并授权了别名 dev。客户端不需要 QQ 密钥。
