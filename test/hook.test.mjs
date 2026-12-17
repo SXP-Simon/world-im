@@ -1,0 +1,108 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { execFile } from 'node:child_process'
+import { randomBytes } from 'node:crypto'
+import { once } from 'node:events'
+import { fileURLToPath } from 'node:url'
+import { createServer } from 'node:http'
+import { promisify } from 'node:util'
+import { hookRequest, invokeHost } from '../src/hook.mjs'
+
+const op = (line) => hookRequest(line.split(' ')).request
+test('hook grammar keeps the authority and generation distinct', () => {
+  assert.deepEqual(
+    op(
+      'set chat --session s1 --scope qq1/dev --on mention --back origin --if-version 2',
+    ),
+    {
+      op: 'set',
+      name: 'chat',
+      session: 's1',
+      scope: 'qq1/dev',
+      on: 'mention',
+      back: 'origin',
+      version: 2,
+    },
+  )
+  assert.deepEqual(op('ls --session s1 --messages'), {
+    op: 'ls',
+    session: 's1',
+    messages: true,
+  })
+  assert.deepEqual(op('rotate --current'), { op: 'rotate', current: true })
+  assert.deepEqual(op('rotate --current --event ev'), {
+    op: 'rotate',
+    current: true,
+    event: 'ev',
+  })
+  assert.deepEqual(op('rotate chat --if-version 4'), {
+    op: 'rotate',
+    name: 'chat',
+    version: 4,
+  })
+  assert.deepEqual(op('rm notes --if-version 2'), {
+    op: 'rm',
+    name: 'notes',
+    version: 2,
+  })
+  for (const line of [
+    'rm chat',
+    'rm chat --if-version 0',
+    'rm chat --if-version 1 --if-version 2',
+    'set chat --session s1',
+    'ls --current --messages',
+    'ls --token xyz',
+    'rotate --current --if-version 3',
+    'rotate --event evt',
+    'rotate chat --current',
+    'rotate chat --if-version 1 --event evt',
+    'rotate chat --if-version 9007199254740992',
+  ])
+    assert.throws(() => op(line), line)
+})
+
+test('a real World process talks only to the host with its own credential', async (t) => {
+  const token = randomBytes(32).toString('hex')
+  const srv = createServer(async (req, res) => {
+    assert.equal(req.method, 'POST')
+    assert.equal(req.url, '/v1/hook')
+    assert.equal(req.headers.authorization, 'Bearer ' + token)
+    let s = ''
+    for await (const chunk of req) s += chunk
+    const input = JSON.parse(s)
+    if (input.op === 'rm') {
+      res.writeHead(400)
+      res.end(JSON.stringify({ error: 'stale_hook' }))
+    } else res.end(JSON.stringify({ result: input }))
+  })
+  srv.listen(0, '127.0.0.1')
+  await once(srv, 'listening')
+  t.after(() => srv.close())
+  const env = {
+    WORLD_HOOK_TOKEN: token,
+    WORLD_HOOK_PORT: String(srv.address().port),
+  }
+  const cli = (args, childEnv) =>
+    promisify(execFile)(
+      process.execPath,
+      [
+        fileURLToPath(new URL('../src/cli.mjs', import.meta.url)),
+        'hook',
+        ...args.split(' '),
+        '--json',
+      ],
+      { env: childEnv, windowsHide: true, timeout: 8000 },
+    )
+  const { stdout } = await cli('ls --current', env)
+  assert.deepEqual(JSON.parse(stdout), { op: 'ls', current: true })
+  await assert.rejects(cli('ls', {}), /hook_host_not_configured/)
+  await assert.rejects(cli('rm missing --if-version 3', env), /stale_hook/)
+  await assert.rejects(
+    invokeHost({ op: 'ls' }, { ...env, WORLD_TOKEN: token }),
+    /separate_service_tokens/,
+  )
+  await assert.rejects(
+    invokeHost({ op: 'ls' }, { ...env, WORLD_HOOK_PORT: '123@x' }),
+    /invalid_hook_host/,
+  )
+})

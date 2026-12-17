@@ -6,6 +6,7 @@ import { Readable } from 'node:stream'
 import { createInterface } from 'node:readline'
 import { server } from './server.mjs'
 import { requireThat } from './event.mjs'
+import { hookCLI, hookHelp } from './hook.mjs'
 
 // Named operands and flags, independent of the transport.
 const syntax = {
@@ -37,7 +38,9 @@ const words = (s) => s.split(' ').filter(Boolean)
 const { WORLD_TOKEN: token, WORLD_PORT: portText = '17473' } = process.env
 const port = Number(portText)
 async function cli(argv) {
+  if (argv[0] === 'hook') return hookCLI(argv.slice(1))
   if (!argv.length || argv[0] === '--help') {
+    console.log('World · ls / watch / call / hook\n' + hookHelp)
     console.log(
       'World IM · check world status before use\nworld demo [--json]  ·  offline, no token required\nworld serve  ·  standalone simulation only, requires WORLD_TOKEN\nworld call reply --event <id> --dry-run\nworld call send <address> --dry-run',
     )

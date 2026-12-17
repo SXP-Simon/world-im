@@ -1,0 +1,139 @@
+import { parseArgs } from 'node:util'
+import { id, requireThat } from './event.mjs'
+
+export const hookHelp = [
+  'world hook ls [--scope <path>] [--session <id>] [--messages] [--current]',
+  'world hook set <name> --scope <path> --session <id> [--on <event>] [--back <target>] [--observe] [--share-context] [--if-version <n>]',
+  'world hook rm <name> --if-version <n>',
+  'world hook rotate <name> --if-version <n>',
+  'world hook rotate --current [--event <id>]',
+].join('\n')
+
+const syntax = {
+  ls: ['scope', 'session', 'messages', 'current'],
+  set: [
+    'scope',
+    'session',
+    'on',
+    'back',
+    'observe',
+    'share-context',
+    'if-version',
+  ],
+  rm: ['if-version'],
+  rotate: ['current', 'event', 'if-version'],
+}
+
+function version(raw) {
+  if (raw === undefined) return
+  requireThat(
+    /^[1-9][0-9]*$/.test(raw) && Number.isSafeInteger(Number(raw)),
+    'invalid_version',
+  )
+  return Number(raw)
+}
+
+export function hookRequest([op, ...args]) {
+  requireThat(Object.hasOwn(syntax, op), 'unknown_hook_operation')
+  const flags = ['json', 'observe', 'share-context', 'current', 'messages']
+  const options = Object.fromEntries(
+    [...syntax[op], 'json'].map((key) => [
+      key,
+      { type: flags.includes(key) ? 'boolean' : 'string' },
+    ]),
+  )
+  const {
+    positionals,
+    values: v,
+    tokens,
+  } = parseArgs({
+    args,
+    options,
+    tokens: true,
+    allowPositionals: true,
+  })
+  const keys = tokens.filter((t) => t.kind === 'option').map((t) => t.name)
+  requireThat(new Set(keys).size === keys.length, 'duplicate_option')
+  const request = { op }
+  if (op === 'ls') {
+    requireThat(
+      positionals.length === 0 &&
+        !(v.current && (v.messages || v.scope !== undefined)),
+      'invalid_arguments',
+    )
+    if (v.scope !== undefined) request.scope = v.scope
+    if (v.session !== undefined) request.session = id(v.session)
+    if (v.messages) request.messages = true
+    if (v.current) request.current = true
+  } else if (op === 'rotate' && v.current) {
+    requireThat(
+      !positionals.length && v['if-version'] === undefined,
+      'current_only',
+    )
+    request.current = true
+    if (v.event !== undefined) request.event = id(v.event)
+  } else {
+    requireThat(
+      positionals.length === 1 && v.event === undefined,
+      'invalid_arguments',
+    )
+    request.name = id(positionals[0])
+    const n = version(v['if-version'])
+    if (n !== undefined) request.version = n
+    if (op === 'set') {
+      requireThat(v.scope && v.session, 'scope_and_session_required')
+      request.scope = v.scope
+      request.session = id(v.session)
+      if (v.on !== undefined) request.on = v.on
+      if (v.back !== undefined) request.back = v.back
+      if (v.observe) request.observe = true
+      if (v['share-context']) request.shareContext = true
+    } else requireThat(n !== undefined, 'version_required')
+  }
+  return { request, json: !!v.json }
+}
+
+// A host credential is deliberately independent of the platform runtime.
+// A session-scoped child needs no platform credential or project config.
+export async function invokeHost(request, env = process.env) {
+  const { WORLD_HOOK_TOKEN: token, WORLD_HOOK_PORT: port } = env
+  requireThat(token && port, 'hook_host_not_configured')
+  requireThat(
+    /^[A-Za-z0-9_-]{32,128}$/.test(token) &&
+      /^[1-9][0-9]{0,4}$/.test(port) &&
+      Number(port) <= 65535,
+    'invalid_hook_host',
+  )
+  requireThat(token !== env.WORLD_TOKEN, 'separate_service_tokens')
+  let response
+  try {
+    response = await fetch('http://127.0.0.1:' + port + '/v1/hook', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        authorization: 'Bearer ' + token,
+      },
+      body: JSON.stringify(request),
+      signal: AbortSignal.timeout(30000),
+      redirect: 'error',
+    })
+  } catch {
+    throw Error('hook_host_unavailable')
+  }
+  const body = await response.json()
+  requireThat(
+    response.ok,
+    /^[a-z_]{1,48}$/.test(body?.error) ? body.error : 'hook_request_failed',
+  )
+  requireThat(body && Object.hasOwn(body, 'result'), 'invalid_host_response')
+  return body.result
+}
+
+export async function hookCLI(args) {
+  if (!args.length || (args.length === 1 && args[0] === '--help')) {
+    console.log(hookHelp)
+    return
+  }
+  const { request, json } = hookRequest(args)
+  console.log(JSON.stringify(await invokeHost(request), null, json ? 0 : 2))
+}
