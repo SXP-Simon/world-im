@@ -1,11 +1,14 @@
 import { parseArgs } from 'node:util'
 import { id, requireThat } from './event.mjs'
 
+export const bindingHelp = [
+  'world binding ls [--scope <path>] [--session <id>] [--messages|--status|--current]',
+  'world binding set <name> --scope <path> [--scope-id <key>] --session <id> [--on mention|message|none] [--back origin|scope|none] [--emit final|each|none] [--split message|line] [--markdown] [--observe] [--share-context] [--if-version <n>]',
+  'world binding set <name> --session <id> --if-version <n>  (change only the session)',
+  'world binding rm <name> --if-version <n>',
+].join('\n')
 export const hookHelp = [
-  'world hook ls [--scope <path>] [--session <id>] [--messages|--status|--current]',
-  'world hook set <name> --scope <path> [--scope-id <key>] --session <id> [--on mention|message|none] [--back origin|scope|none] [--emit final|each|none] [--split message|line] [--markdown] [--observe] [--share-context] [--if-version <n>]',
-  'world hook set <name> --session <id> --if-version <n>  (change only the session)',
-  'world hook rm <name> --if-version <n>',
+  bindingHelp.replaceAll('world binding ', 'world hook '),
   'Compatibility helpers (create a session and update one binding):',
   'world hook rotate <name> --if-version <n>',
   'world hook rotate --current [--event <id>]',
@@ -182,11 +185,18 @@ export async function invokeHost(request, env = process.env) {
   return body.result
 }
 
-export async function hookCLI(args) {
+export async function hookCLI(args, group = 'hook') {
   if (!args.length || (args.length === 1 && args[0] === '--help')) {
-    console.log(hookHelp)
+    console.log(group === 'binding' ? bindingHelp : hookHelp)
     return
   }
+  // Session creation belongs to the host. Keep the composite operation
+  // behind the existing compatibility and event-scoped tool entry point.
+  if (group === 'binding')
+    requireThat(
+      ['ls', 'set', 'rm'].includes(args[0]),
+      'unknown_binding_operation',
+    )
   const { request, json } = hookRequest(args)
   console.log(JSON.stringify(await invokeHost(request), null, json ? 0 : 2))
 }

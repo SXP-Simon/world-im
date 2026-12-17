@@ -7,7 +7,7 @@ import { Readable } from 'node:stream'
 import { createInterface } from 'node:readline'
 import { server } from './server.mjs'
 import { digest, id, requireThat } from './event.mjs'
-import { hookCLI, hookHelp } from './hook.mjs'
+import { hookCLI, bindingHelp } from './hook.mjs'
 import { currentCLI } from './current.mjs'
 
 // Named operands and flags, independent of the transport.
@@ -45,10 +45,14 @@ const words = (s) => s.split(' ').filter(Boolean)
 const { WORLD_TOKEN: token, WORLD_PORT: portText = '17473' } = process.env
 const port = Number(portText)
 async function cli(argv) {
+  if (argv[0] === 'binding') return hookCLI(argv.slice(1), 'binding')
   if (argv[0] === 'hook') return hookCLI(argv.slice(1))
   if (argv.includes('--current')) return currentCLI(argv)
   if (!argv.length || argv[0] === '--help') {
-    console.log('World · ls / watch / call / hook\n' + hookHelp)
+    console.log('World · ls / watch / call / binding\n' + bindingHelp)
+    console.log(
+      'Existing world hook commands remain available. See world hook --help.',
+    )
     console.log(
       'Task-only (opt in): world ls --current --event <id> · world call reply --current --live --event <id>',
     )

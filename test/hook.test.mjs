@@ -166,12 +166,12 @@ test('a real World process talks only to the host with its own credential', asyn
     WORLD_HOOK_TOKEN: token,
     WORLD_HOOK_PORT: String(srv.address().port),
   }
-  const cli = (args, childEnv) =>
+  const cli = (args, childEnv, group = 'hook') =>
     promisify(execFile)(
       process.execPath,
       [
         fileURLToPath(new URL('../src/cli.mjs', import.meta.url)),
-        'hook',
+        group,
         ...args.split(' '),
         '--json',
       ],
@@ -179,6 +179,22 @@ test('a real World process talks only to the host with its own credential', asyn
     )
   const { stdout } = await cli('ls --current', env)
   assert.deepEqual(JSON.parse(stdout), { op: 'ls', current: true })
+  for (const cmd of [
+    'ls --session s1',
+    'set chat --session s1 --scope qq1/dev',
+  ]) {
+    const old = await cli(cmd, env)
+    assert.equal((await cli(cmd, env, 'binding')).stdout, old.stdout)
+  }
+  await assert.rejects(
+    cli('rm missing --if-version 3', env, 'binding'),
+    /stale_hook/,
+  )
+  await assert.rejects(
+    cli('rotate chat --if-version 1', env, 'binding'),
+    /unknown_binding_operation/,
+  )
+  await assert.rejects(cli('ls', {}, 'binding'), /hook_host_not_configured/)
   await assert.rejects(cli('ls', {}), /hook_host_not_configured/)
   await assert.rejects(cli('rm missing --if-version 3', env), /stale_hook/)
   await assert.rejects(
