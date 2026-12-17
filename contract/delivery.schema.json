@@ -55,7 +55,9 @@
             "platform": {
               "enum": [
                 "qq",
-                "telegram"
+                "telegram",
+                "lark",
+                "discord"
               ]
             },
             "bot": {

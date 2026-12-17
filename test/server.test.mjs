@@ -32,5 +32,10 @@ test('loopback operator API rejects browsers, invalid credentials and excessive 
   assert.ok(!(await failed.text()).includes('sensitive'))
   const ok = await (await call()).json()
   assert.equal(ok.simulated, true)
-  assert.equal(ok.data.length, 2)
+  assert.deepEqual(ok.data.map((x) => x.platform).sort(), [
+    'discord',
+    'lark',
+    'qq',
+    'telegram',
+  ])
 })

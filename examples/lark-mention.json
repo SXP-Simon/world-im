@@ -1,0 +1,31 @@
+{
+  "schema": "2.0",
+  "header": {
+    "event_type": "im.message.receive_v1",
+    "app_id": "cli_demo",
+    "tenant_key": "tenant_demo"
+  },
+  "event": {
+    "sender": {
+      "sender_type": "user",
+      "sender_id": {
+        "open_id": "ou_alice"
+      }
+    },
+    "message": {
+      "message_id": "om_demo",
+      "chat_id": "oc_team",
+      "chat_type": "group",
+      "message_type": "text",
+      "content": "{\"text\":\"@_user_1 明天几点？\"}",
+      "mentions": [
+        {
+          "key": "@_user_1",
+          "id": {
+            "open_id": "ou_bot"
+          }
+        }
+      ]
+    }
+  }
+}

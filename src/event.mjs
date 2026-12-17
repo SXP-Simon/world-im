@@ -17,7 +17,10 @@ export function digest(parts) {
 }
 
 export function address({ platform, bot, kind, peer, topic = null }) {
-  requireThat(['qq', 'telegram'].includes(platform), 'invalid_platform')
+  requireThat(
+    ['qq', 'telegram', 'lark', 'discord'].includes(platform),
+    'invalid_platform',
+  )
   requireThat(['private', 'group'].includes(kind), 'invalid_kind')
   if (topic !== null) {
     requireThat(platform === 'telegram' && kind === 'group', 'invalid_topic')
