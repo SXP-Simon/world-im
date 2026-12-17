@@ -1,4 +1,5 @@
 import { id, requireThat } from './event.mjs'
+import { maxMediaBytes } from './media.mjs'
 const ranges = ['all', 'only_mention', 'mention_and_context']
 const unavailable = ['permission_api_denied', 'relationship_missing']
 
@@ -10,7 +11,16 @@ export function qqAccess(rows, channels, source, now) {
   const reads = { group: [], c2c: [] }
   const sends = { group: [], c2c: [] }
   for (const [i, row] of rows.entries()) {
-    const { send = false, permissions = send, targetOpenid } = channels[i]
+    const {
+      send = false,
+      sendMedia = false,
+      permissions = send,
+      targetOpenid,
+    } = channels[i]
+    requireThat(
+      typeof sendMedia === 'boolean' && (!sendMedia || send === true),
+      'invalid_send_media',
+    )
     requireThat(
       typeof send === 'boolean' && (!send || permissions === true),
       'invalid_send',
@@ -26,6 +36,7 @@ export function qqAccess(rows, channels, source, now) {
     entries.set(row, {
       kind,
       send,
+      sendMedia,
       attempts: [],
       seed: targetOpenid,
       openid: targetOpenid,
@@ -48,6 +59,11 @@ export function qqAccess(rows, channels, source, now) {
     ) {
       row.actions.push('send')
       row.output.scope = { maxMessages: 1, maxChars: 1500, markdown: false }
+      if (e.sendMedia && typeof client.prepareMedia === 'function')
+        row.output.scope.media = {
+          kinds: ['image', 'voice', 'file'],
+          maxBytes: maxMediaBytes,
+        }
     }
   }
   function reset(row) {
@@ -145,16 +161,39 @@ export function qqAccess(rows, channels, source, now) {
     global.push(time)
     local.push(time)
   }
-  async function dispatch(row, { text }) {
+  async function dispatch(row, { text, media }) {
     const e = entries.get(row)
     requireThat(e?.send && client?.sendProactive, 'send_denied')
-    const { snapshot, revision } = await refresh(row)
-    const current = () =>
-      e.version === revision && row.permissions.proactive === 'allowed'
-    requireThat(snapshot.proactive === 'allowed' && current(), 'send_denied')
+    const ready = async () => {
+      const { snapshot, revision } = await refresh(row)
+      const current = () =>
+        e.version === revision &&
+        row.permissions.proactive === 'allowed' &&
+        (media?.live?.() ?? true)
+      requireThat(snapshot.proactive === 'allowed' && current(), 'send_denied')
+      return current
+    }
+    let current = await ready()
+    requireThat(current(), 'send_denied')
     reserve(e)
     try {
-      await client.sendProactive(e.kind, e.openid, text, current)
+      if (media) {
+        requireThat(
+          e.sendMedia && typeof client.prepareMedia === 'function',
+          'media_not_enabled',
+        )
+        const { kind, name, data } = media
+        const commit = await client.prepareMedia(
+          e.kind,
+          e.openid,
+          { kind, name, data },
+          current,
+        )
+        requireThat(current(), 'send_denied')
+        current = await ready()
+        requireThat(current(), 'send_denied')
+        await commit(current)
+      } else await client.sendProactive(e.kind, e.openid, text, current)
     } catch (error) {
       if (unavailable.includes(error?.message) && current())
         lookupFailed(row, error)

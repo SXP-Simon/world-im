@@ -1,4 +1,5 @@
 import { digest, requireThat } from './event.mjs'
+import { validateMedia } from './media.mjs'
 
 function validate({ text, markdown }, limits) {
   requireThat(
@@ -62,7 +63,7 @@ export function outbound(now) {
     async send(
       row,
       dispatch,
-      { text, scopeId, idempotencyKey, markdown, on, ...rest },
+      { text, scopeId, idempotencyKey, markdown, on, media, ...rest },
     ) {
       requireThat(
         row.key === scopeId && row.on === on && !Object.keys(rest).length,
@@ -72,12 +73,20 @@ export function outbound(now) {
         row.output?.scope && row.actions.includes('send'),
         'send_not_enabled',
       )
-      validate({ text, markdown }, row.output.scope)
+      if (media !== undefined) {
+        requireThat(
+          media &&
+            text === undefined &&
+            markdown === undefined &&
+            row.output.scope.media?.kinds?.includes(media.kind),
+          'media_not_enabled',
+        )
+        validateMedia(media)
+      } else validate({ text, markdown }, row.output.scope)
       take(idempotencyKey)
       try {
         await dispatch(row, {
-          text,
-          markdown: markdown === true,
+          ...(media ? { media } : { text, markdown: markdown === true }),
           idempotencyKey,
         })
         return { sent: idempotencyKey, scopeId }
@@ -85,6 +94,8 @@ export function outbound(now) {
         if (
           [
             'send_denied',
+            'media_not_enabled',
+            'upload_failed',
             'send_rate_limited',
             'permission_unavailable',
             'permission_api_denied',
