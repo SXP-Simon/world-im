@@ -9,11 +9,12 @@ import { server } from './server.mjs'
 import { digest, id, requireThat } from './event.mjs'
 import { hookCLI, bindingHelp } from './hook.mjs'
 import { currentCLI } from './current.mjs'
+import { wantsMessages } from './recent.mjs'
 
 // Named operands and flags, independent of the transport.
 const syntax = {
   status: ['', ''],
-  ls: ['on?', 'event messages limit since scope-id'],
+  ls: ['on?', 'event messages limit since scope-id source'],
   watch: ['on', 'event once'],
   'bots.list': ['', ''],
   'channels.list': ['', 'bot'],
@@ -199,6 +200,7 @@ async function cli(argv) {
   })
   if (op === 'ls') {
     params.scopeId = v['scope-id']
+    params.source = v.source
     requireThat(
       v.messages || (!Object.hasOwn(v, 'limit') && !Object.hasOwn(v, 'since')),
       'messages_required',
@@ -213,6 +215,7 @@ async function cli(argv) {
         since: v.since,
       })
     }
+    wantsMessages(params)
   }
   if (op === 'media.read') {
     requireThat(
@@ -284,7 +287,7 @@ async function cli(argv) {
   const controller = new AbortController()
   const deadline = setTimeout(
     () => controller.abort(),
-    op === 'media.read' ? 30000 : 5000,
+    op === 'media.read' || params.source === 'platform' ? 30000 : 5000,
   ).unref()
   const response = await fetch('http://127.0.0.1:' + port + '/v1', {
     method: 'POST',
@@ -333,6 +336,20 @@ async function cli(argv) {
   const result = await response.json()
   clearTimeout(deadline)
   requireThat(response.ok, result.error || 'service_error')
+  if (
+    params.messages &&
+    (params.scopeId !== undefined || params.source !== undefined)
+  )
+    requireThat(
+      result.data?.source === (params.source ?? 'local') &&
+        result.data?.on === params.on &&
+        (params.scopeId === undefined ||
+          result.data?.scopeId === params.scopeId) &&
+        result.data?.complete === false &&
+        Array.isArray(result.data?.messages) &&
+        result.data.messages.length <= (params.limit ?? 20),
+      'history_unconfirmed',
+    )
   if (extension)
     requireThat(
       result.simulated === false &&

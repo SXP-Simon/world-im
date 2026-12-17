@@ -107,6 +107,52 @@ test('real child processes share the service and acknowledge one event', async (
   assert.equal(recent.messages[0].eventId, packet.event.eventId)
   assert.equal(recent.complete, false)
   assert.deepEqual(call('ls', 'qq1/dev', '--messages', '20'), recent)
+  assert.deepEqual(
+    call(
+      'ls',
+      'qq1/dev',
+      '--messages',
+      '--scope-id',
+      recent.scopeId,
+      '--source',
+      'local',
+    ),
+    recent,
+  )
+  for (const [args, error] of [
+    [['--source', 'local'], /messages_required/],
+    [['--messages', '--source', 'cloud'], /invalid_source/],
+    [['--messages', '--source', 'platform'], /history_scope_required/],
+    [['--messages', '--scope-id', 'a'.repeat(64)], /scope_mismatch/],
+    [
+      ['--messages', '--source', 'platform', '--scope-id', recent.scopeId],
+      /history_unsupported/,
+    ],
+    [
+      [
+        '--messages',
+        '51',
+        '--source',
+        'platform',
+        '--scope-id',
+        recent.scopeId,
+      ],
+      /invalid_limit/,
+    ],
+    [
+      [
+        '--messages',
+        '--source',
+        'platform',
+        '--scope-id',
+        recent.scopeId,
+        '--since',
+        '5s',
+      ],
+      /history_since_unsupported/,
+    ],
+  ])
+    assert.throws(() => call('ls', 'qq1/dev', ...args), error)
   assert.deepEqual(call('ls', 'qq1/me', '--messages').messages, [])
   assert.throws(() => call('ls', 'qq1', '--messages'), /container_only/)
   assert.throws(() => call('ls', 'qq1/me', '--limit', '1'), /messages_required/)

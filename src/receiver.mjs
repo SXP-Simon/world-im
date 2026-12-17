@@ -4,13 +4,14 @@ import { scopes } from './scopes.mjs'
 import { digest, id, requireThat } from './event.mjs'
 import { Inbox } from './inbox.mjs'
 import { Recent, wantsMessages } from './recent.mjs'
+import { platformReader } from './history.mjs'
 import { operatorServer } from './server.mjs'
 
 // Adapters decide which upstream events are visible and hold the actual
 // platform handles. Only this local runtime can issue and consume receipts.
 export function receiver(
   token,
-  { rows, mode, validateSubscription, dispatch, now = Date.now },
+  { rows, mode, validateSubscription, dispatch, readHistory, now = Date.now },
 ) {
   const enabled = rows.some((row) => row.reply)
   const output = outbound(now)
@@ -77,6 +78,10 @@ export function receiver(
     return output.reply(permit, { eventId, text, markdown, idempotencyKey })
   }
   let connection = 'idle'
+  let epoch = 0
+  const history = platformReader(readHistory, () =>
+    connection === 'ready' ? epoch : undefined,
+  )
   async function readMedia({
     subscription,
     consumer,
@@ -164,14 +169,16 @@ export function receiver(
         case 'media.read':
           return readMedia(p)
         case 'ls':
+          if (wantsMessages(p)) {
+            const row = target(p.on)
+            return p.source === 'platform'
+              ? history(row, p)
+              : recent.list(row, p)
+          }
           if (p.scopeId !== undefined) {
-            requireThat(
-              !wantsMessages(p) && p.eventId === undefined,
-              'scope_only',
-            )
+            requireThat(p.eventId === undefined, 'scope_only')
             return tree.list(p.on, p.scopeId)
           }
-          if (wantsMessages(p)) return recent.list(target(p.on), p)
           if (p.eventId !== undefined) {
             const row = target(p.on)
             const eventId = id(p.eventId)
@@ -259,6 +266,7 @@ export function receiver(
         observed.clear()
         service.emit('gap')
       }
+      epoch++
       connection = next
     },
     accept(normalize) {

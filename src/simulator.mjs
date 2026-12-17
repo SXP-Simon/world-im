@@ -146,14 +146,11 @@ export class Simulator {
       case 'status':
         return { mode: 'simulation', connection: 'offline' }
       case 'ls': {
+        if (wantsMessages(params)) return this.#recent.list(target(), params)
         if (params.scopeId !== undefined) {
-          requireThat(
-            !wantsMessages(params) && eventId === undefined,
-            'scope_only',
-          )
+          requireThat(eventId === undefined, 'scope_only')
           return this.#tree.list(on, params.scopeId)
         }
-        if (wantsMessages(params)) return this.#recent.list(target(), params)
         if (eventId !== undefined) {
           const origin = this.#origins.get(eventId)
           requireThat(origin, 'unknown_or_expired_event')

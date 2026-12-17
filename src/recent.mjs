@@ -19,10 +19,26 @@ export function wantsMessages(p) {
       p.eventId === undefined && typeof p.on === 'string',
       'messages_scope_required',
     )
+    requireThat(
+      p.source === undefined || p.source === 'local' || p.source === 'platform',
+      'invalid_source',
+    )
+    if (p.source === 'platform') {
+      requireThat(
+        typeof p.scopeId === 'string' && /^[a-f0-9]{64}$/.test(p.scopeId),
+        'history_scope_required',
+      )
+      requireThat(p.since === undefined, 'history_since_unsupported')
+      requireThat(
+        p.limit === undefined ||
+          (Number.isSafeInteger(p.limit) && p.limit > 0 && p.limit <= 50),
+        'invalid_limit',
+      )
+    }
     return true
   }
   requireThat(
-    p.limit === undefined && p.since === undefined,
+    p.limit === undefined && p.since === undefined && p.source === undefined,
     'messages_required',
   )
   return false
@@ -58,7 +74,12 @@ export class Recent {
     if (events.size > count) events.delete(events.keys().next().value)
     this.#rows.set(key, events)
   }
-  list({ on, key, receive, recent }, { limit = 20, since }) {
+  list({ on, key, receive, recent }, { limit = 20, since, scopeId, source }) {
+    requireThat(scopeId === undefined || scopeId === key, 'scope_mismatch')
+    requireThat(
+      source === undefined || source === 'local',
+      'history_unsupported',
+    )
     requireThat(recent > 0, 'recent_disabled')
     requireThat(
       Number.isSafeInteger(limit) && limit > 0 && limit <= 100,
@@ -79,6 +100,7 @@ export class Recent {
     )
     return {
       on,
+      scopeId: key,
       source: 'local',
       coverage: receive,
       complete: false,
