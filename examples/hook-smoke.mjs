@@ -8,6 +8,7 @@ import { examples } from '../src/simulator.mjs'
 import { scopes } from '../src/scopes.mjs'
 import { Inbox } from '../src/inbox.mjs'
 import { replay } from '../src/replay.mjs'
+import { exercise } from './agent-client.mjs'
 
 assert.ok(process.argv[2], 'Pass the trusted Penguin Trigger checkout')
 const load = (name) =>
@@ -47,12 +48,10 @@ const manager = new Manager(
       case 'subscriptions.create':
         return inbox.subscribe({ ...p, channel: source.resolve(p.on).channel })
       case 'inbox.pending':
-        return inbox
-          .pending(subscription, consumer)
-          .map((packet, i) => ({
-            ...packet,
-            replyAvailable: i === 0 && subscription.startsWith('fixture_'),
-          }))
+        return inbox.pending(subscription, consumer).map((packet, i) => ({
+          ...packet,
+          replyAvailable: i === 0 && subscription.startsWith('fixture_'),
+        }))
       case 'inbox.ack':
         return inbox.ack(subscription, consumer, deliveryId)
       case 'reply': {
@@ -68,10 +67,12 @@ const manager = new Manager(
   },
 )
 const log = []
+let delegate
 const worker = new Worker(
   manager,
   async ({ sessionId }) => {
     tasks.push(sessionId)
+    if (delegate) await delegate()
     return { sessionId, text: sessionId }
   },
   (status) => log.push(status),
@@ -176,6 +177,30 @@ try {
   assert.equal(worker.observations('observer1', 'reader').length, 2)
   assert.equal(worker.observations('observer2', 'reader').length, 1)
   assert.ok(!log.some((s) => /failed|unavailable|unconfirmed/.test(s)))
+  if (process.argv[3]) {
+    const { controls } = await load('control')
+    await exercise(
+      controls,
+      worker,
+      process.argv[3],
+      { session: 'new1', hook: 'task1', scope: row.on },
+      async (act) => {
+        delegate = act
+        deliver(row, {
+          ...original,
+          messageId: 'delegation',
+          text: 'change this conversation',
+        })
+        await cycle()
+        delegate = undefined
+      },
+    )
+    assert.equal(routes.get('task1').session, 'new2')
+    assert.equal(allocations, 2)
+    assert.equal(replies.length, 6)
+    assert.equal(tasks.length, 8)
+    assert.ok(!log.some((s) => /failed|unavailable|unconfirmed/.test(s)))
+  }
   console.log(
     JSON.stringify({
       offline: true,
