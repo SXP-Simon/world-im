@@ -49,6 +49,25 @@ test('per-scope checkpoints exclude backlog and duplicate copies, new epochs sta
   assert.notEqual(subscribe(prepare()).epoch, cut.epoch)
 })
 
+test('a control event seen before the first subscription stays behind the new checkpoint', () => {
+  const box = new Inbox()
+  const cmd = { ...event, text: '/new', original: true, canRotate: true }
+  assert.equal(box.receive(cmd, 'all').status, 'no_new_delivery')
+  const { cursor } = box.subscribe({
+    channel,
+    subscription: 'new',
+    consumer: 'agent',
+    match: 'mention',
+    checkpoint: true,
+  })
+  assert.deepEqual(box.pending('new', 'agent'), [])
+  box.receive(cmd, 'all')
+  box.receive({ ...cmd, messageId: 'fresh' }, 'all')
+  const [replay, fresh] = box.pending('new', 'agent')
+  assert.deepEqual(replay.cursor, cursor)
+  assert.equal(fresh.cursor.seq, cursor.seq + 1)
+})
+
 test('retiring one worker feed never removes a manual subscription or a sibling feed', () => {
   let now = 0
   const box = prepare({ now: () => now })

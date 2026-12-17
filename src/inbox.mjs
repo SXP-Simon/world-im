@@ -135,17 +135,20 @@ export class Inbox {
         packet: { consumer, subscription, deliveryId, event },
       })
     }
-    if (!targets.length) return { status: 'no_new_delivery' }
     requireThat(this.#seen.size + targets.length <= 4096, 'capacity')
     const until = this.#now() + this.#ttl
     // A second subscription or stronger mention evidence for the same event
     // does not make the underlying message newer than a later Hook.
     let first = this.#first.get(event.eventId)
     if (!first) {
+      // A visible input can arrive before the first subscription. Keep its
+      // digest and position only, so a replay cannot cross a new Hook's cut.
+      requireThat(this.#first.size < 4096, 'capacity')
       this.#positions.set(event.key, (this.#positions.get(event.key) ?? 0) + 1)
       first = { cursor: this.#cursor(event.key), until }
       this.#first.set(event.eventId, first)
     }
+    if (!targets.length) return { status: 'no_new_delivery' }
     for (const { pending, packet, emit } of targets) {
       this.#seen.set(packet.deliveryId, until)
       if (!emit)
