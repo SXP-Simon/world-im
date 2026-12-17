@@ -1,6 +1,19 @@
 # World IM
 
-面向人、脚本与 Agent 的独立即时通信 CLI。一个账号由一个接收端维护，消费者通过订阅读取授权事件。对话会话和任务由消费方管理。
+面向人、脚本与 Agent 的命令行界面。通过 `ls` 发现资源（Resource），用 `watch` 监听事件（Event），用 `call` 调用动作（Action）。当前适配范围是模拟 QQ 与 Telegram。
+
+## 谁来保持在线
+
+采用 Penguin 时，优先由 [Penguin Server 的 World Receiver 插件](https://github.com/SXP-Simon/penguin-harness/pull/3) 托管接收端。多个短命令连接同一个接收端，退出命令不会清空它的收件箱。插件加载、卸载和端口管理交给宿主，平台连接、消息转换和动作校验留在 World 运行时。[Trigger](https://github.com/SXP-Simon/penguin-harness/pull/2) 消费独立投递并决定会话。单独演练时可以用 `world serve`，两种启动方式选一种即可。
+
+| 场景 | 接口 | 本轮行为 |
+| --- | --- | --- |
+| 发现账号、资源、权限 | `ls`、`ls qq1`、`ls qq1/dev`、`ls --event ID` | 可发现的模拟资源、事件范围、动作及限制。动作存在仍需核权 |
+| 临时观察 | `watch qq1/dev --event mention --json` | 只输出连接后的事件，每行一个 v1 Event。就绪信息写入 stderr，`--once` 收到首条即退出 |
+| 要求显式确认 | `subscriptions create` → `inbox pull` → `inbox ack` | 每个消费者持有自己的订阅。pull 返回带订阅信息的 [Delivery](contract/README.md)，交给 Trigger 的是这份投递 |
+| 调用能力 | `call reply --event ID --dry-run`、`call send qq1/dev --dry-run` | 原处回复和主动发送分别判断。只接受这两个预演动作，不能透传任意命令 |
+
+监听不会取走命名订阅的消息。`watch` 默认请求 message，只有点名权限的地址需显式指定 `--event mention`。收到 `receiver_unavailable` 时检查宿主和端口。收到 `watch_disconnected` 时按存在缺口处理。临时流没有补读，完整卸载后内存状态会丢失。
 
 ## 先运行一遍
 
@@ -35,14 +48,15 @@ try {
   }
   if (!$ready.port) { throw '本地服务启动超时' }
   $env:WORLD_PORT = [string]$ready.port
-  node $entry bots list
-  node $entry channels list --bot qq1
+  node $entry ls
+  node $entry ls qq1
+  node $entry ls qq1/dev
   node $entry subscriptions create ask --on qq1/dev --event mention --consumer agent
   Get-Content -Raw -Encoding utf8 examples/qq-mention.json | node $entry demo replay qq1/dev
   $d = node $entry inbox pull ask --consumer agent --json | ConvertFrom-Json
-  node $entry capabilities qq1/dev --event $d.event.eventId
-  node $entry reply --event $d.event.eventId --dry-run
-  node $entry send qq1/dev --dry-run
+  node $entry ls --event $d.event.eventId
+  node $entry call reply --event $d.event.eventId --dry-run
+  node $entry call send qq1/dev --dry-run
   node $entry inbox ack ask $d.deliveryId --consumer agent
   node $entry inbox pull ask --consumer agent --json
 } finally {
@@ -63,6 +77,12 @@ try {
 | 谁负责回传 | World 按事件查资格。消费者决定是否公开、回哪一次提问。独立检查主动发送，不能拿最近一条消息充当依据 |
 
 ### 选做 · 跨项目联测
+
+已有三份本地检出时，先按[接收端插件说明](https://github.com/SXP-Simon/penguin-harness/blob/feat/world-receiver/plugins/world-receiver/README.md)构建。下面的命令从本仓库执行，在临时目录内让 Penguin 内核托管模拟运行时。验证 watch 和命名订阅收到同一事件、旧会话结果失效以及最后一次卸载释放端口。
+
+```powershell
+node ../penguin-world-receiver/plugins/world-receiver/test/host-smoke.mjs . ../penguin-world-trigger/packages/cli/dist/penguin.js
+```
 
 [Penguin Trigger Draft](https://github.com/SXP-Simon/penguin-harness/pull/2) 另行构建后，给脚本传入其 CLI 入口的实际路径。下面假定两份检出是相邻目录。
 
