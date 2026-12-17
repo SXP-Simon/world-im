@@ -6,6 +6,53 @@ import { fileURLToPath } from 'node:url'
 import { qqPeer, qqReceiver } from '../src/qq-receiver.mjs'
 
 const token = 'd'.repeat(48)
+test('media stays out of delivery and is checked again after asynchronous resolution', async (t) => {
+  const { host, call } = await start(t, [{ ...channels[0], media: spec }])
+  host.state('ready')
+  const other = { ...spec, subscription: 'observer' }
+  for (const s of [spec, other]) await call('subscriptions.create', s)
+  let reads = 0,
+    release
+  const ready = new Promise((r) => {
+    release = r
+  })
+  host.accept(
+    { ...event, media: ['image', 'voice', 'file'] },
+    undefined,
+    async () => {
+      reads++
+      if (reads === 2) await ready
+      return ['private bytes']
+    },
+  )
+  const request = async ({ subscription, consumer }) => {
+    const d = await call('inbox.pull', { subscription, consumer })
+    assert.deepEqual(d.event.media, ['image', 'voice', 'file'])
+    assert.doesNotMatch(JSON.stringify(d), /private bytes/)
+    return {
+      subscription,
+      consumer,
+      deliveryId: d.deliveryId,
+      eventId: d.event.eventId,
+    }
+  }
+  const p = await request(spec)
+  for (const invalid of [
+    await request(other),
+    { ...p, url: 'untrusted' },
+    { ...p, deliveryId: 'wrong' },
+  ])
+    await assert.rejects(call('media.read', invalid))
+  assert.equal(reads, 0)
+  assert.deepEqual((await call('media.read', p)).parts, ['private bytes'])
+  const slow = call('media.read', p)
+  while (reads < 2) await new Promise((r) => setImmediate(r))
+  await assert.rejects(call('media.read', p), /media_busy/)
+  await call('inbox.ack', p)
+  release()
+  await assert.rejects(slow, /no_media_access/)
+  await assert.rejects(call('media.read', p), /no_media_access/)
+})
 test('full visibility is per group, independent of reply, and requires observed evidence', async (t) => {
   const { host, call } = await start(t, [
     { ...channels[0], receive: 'all', reply: spec },

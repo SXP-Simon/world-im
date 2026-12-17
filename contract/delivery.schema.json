@@ -119,6 +119,12 @@
         "mentioned": {
           "type": "boolean"
         },
+        "media": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 4,
+          "items": { "enum": ["image", "voice", "file", "unsupported"] }
+        },
         "text": {
           "type": "string",
           "maxLength": 8000

@@ -40,6 +40,16 @@ export function message(raw) {
   const channel = address(raw.channel)
   const key = channelKey(channel)
   const messageId = id(raw.messageId)
+  if (raw.media !== undefined)
+    requireThat(
+      Array.isArray(raw.media) &&
+        raw.media.length > 0 &&
+        raw.media.length <= 4 &&
+        raw.media.every((k) =>
+          ['image', 'voice', 'file', 'unsupported'].includes(k),
+        ),
+      'invalid_media',
+    )
   for (const field of ['self', 'mentioned']) {
     requireThat(typeof raw[field] === 'boolean', 'missing_evidence')
   }
@@ -58,5 +68,6 @@ export function message(raw) {
     self: raw.self,
     mentioned: raw.mentioned,
     text: raw.text,
+    ...(raw.media ? { media: [...raw.media] } : {}),
   }
 }

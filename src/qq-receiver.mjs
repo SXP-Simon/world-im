@@ -12,7 +12,7 @@ function resources(appId, channels) {
     Array.isArray(channels) && channels.length > 0 && channels.length <= 64,
     'invalid_channels',
   )
-  const rows = channels.map(({ name, kind, peer, reply, receive }) => {
+  const rows = channels.map(({ name, kind, peer, reply, receive, media }) => {
     requireThat(
       receive === undefined ||
         (kind === 'group' && ['all', 'mention'].includes(receive)),
@@ -30,7 +30,18 @@ function resources(appId, channels) {
       channel,
       key,
       events: receive === 'all' ? ['mention', 'message'] : [match],
-      actions: reply === undefined ? [] : ['reply'],
+      actions: [
+        ...(reply === undefined ? [] : ['reply']),
+        ...(media === undefined ? [] : ['media.read']),
+      ],
+      ...(media === undefined
+        ? {}
+        : {
+            media: {
+              subscription: id(media.subscription),
+              consumer: id(media.consumer),
+            },
+          }),
       ...(reply === undefined
         ? {}
         : {
@@ -56,6 +67,7 @@ export function qqReceiver(token, { appId, channels }, now = Date.now) {
   const enabled = rows.some((row) => row.reply)
   let inbox = new Inbox({ now })
   const permits = new Map()
+  const readers = new Map()
   const observed = new Set()
   const describe = (row) =>
     row.receive === 'all'
@@ -63,6 +75,8 @@ export function qqReceiver(token, { appId, channels }, now = Date.now) {
       : row
   function sweep() {
     inbox.sweep()
+    for (const [key, entry] of readers)
+      if (entry.until <= now()) readers.delete(key)
     for (const [key, entry] of permits)
       if (entry.until <= now()) permits.delete(key)
   }
@@ -110,6 +124,48 @@ export function qqReceiver(token, { appId, channels }, now = Date.now) {
     return { replied: eventId }
   }
   let connection = 'idle'
+  async function readMedia({
+    subscription,
+    consumer,
+    eventId,
+    deliveryId,
+    ...extra
+  }) {
+    sweep()
+    const reader = readers.get(eventId)
+    const valid = () => {
+      requireThat(
+        connection === 'ready' &&
+          reader &&
+          readers.get(eventId) === reader &&
+          reader.until > now() &&
+          reader.subscription === subscription &&
+          reader.consumer === consumer &&
+          !Object.keys(extra).length,
+        'no_media_access',
+      )
+      const head = inbox.pull(subscription, consumer)
+      requireThat(
+        head?.deliveryId === deliveryId && head.event.eventId === eventId,
+        'no_media_access',
+      )
+    }
+    valid()
+    requireThat(!reader.busy, 'media_busy')
+    reader.busy = true
+    try {
+      let parts
+      try {
+        parts = await reader.read()
+      } catch {
+        throw Error('media_unavailable')
+      }
+      valid()
+      return { eventId, deliveryId, parts }
+    } finally {
+      reader.busy = false
+    }
+  }
   let gaps = 0
   let rejected = 0
   let queued = 0
@@ -138,6 +194,8 @@ export function qqReceiver(token, { appId, channels }, now = Date.now) {
           }
         case 'reply':
           return reply(p)
+        case 'media.read':
+          return readMedia(p)
         case 'ls':
           requireThat(p.eventId === undefined, 'read_only')
           if (p.on === undefined)
@@ -148,15 +206,26 @@ export function qqReceiver(token, { appId, channels }, now = Date.now) {
           const row = target(p.on)
           if (
             row.channel.kind === 'group' &&
-            row.reply?.subscription === p.subscription
+            (row.reply?.subscription === p.subscription ||
+              row.media?.subscription === p.subscription)
           )
             requireThat(p.match === 'mention', 'reply_requires_mention')
           return inbox.subscribe({ ...p, channel: selected(p) })
         }
         case 'inbox.pull':
           return inbox.pull(p.subscription, p.consumer)
-        case 'inbox.ack':
-          return inbox.ack(p.subscription, p.consumer, p.deliveryId)
+        case 'inbox.ack': {
+          const done = inbox.ack(p.subscription, p.consumer, p.deliveryId)
+          for (const table of [readers, permits])
+            for (const [key, v] of table)
+              if (
+                v.subscription === p.subscription &&
+                v.consumer === p.consumer &&
+                digest([v.consumer, v.subscription, key]) === p.deliveryId
+              )
+                table.delete(key)
+          return done
+        }
         default:
           throw Error('read_only')
       }
@@ -179,15 +248,15 @@ export function qqReceiver(token, { appId, channels }, now = Date.now) {
       if (next === 'idle') {
         inbox = new Inbox({ now })
         permits.clear()
+        readers.clear()
         observed.clear()
         service.emit('gap')
       }
       connection = next
     },
-    accept(event, send) {
+    accept(event, send, read) {
       if (connection !== 'ready') return
       try {
-        // The transport normalizes only C2C and GROUP_AT_MESSAGE_CREATE.
         const kind = event.kind === 'c2c' ? 'private' : event.kind
         const row = source(event)
         if (!row) return
@@ -208,6 +277,10 @@ export function qqReceiver(token, { appId, channels }, now = Date.now) {
           'invalid_sender',
         )
         if (full) observed.add(row.key)
+        const media =
+          row.media && (kind === 'private' || mentioned) && event.media?.length
+            ? event.media
+            : undefined
         const result = inbox.receive(
           {
             channel: row.channel,
@@ -216,11 +289,22 @@ export function qqReceiver(token, { appId, channels }, now = Date.now) {
             mentioned,
             self: false,
             text: content,
+            ...(media ? { media } : {}),
           },
           kind === 'group' ? row.receive : 'all',
         )
         if (result.status === 'queued') {
           queued++
+          if (
+            media &&
+            typeof read === 'function' &&
+            !readers.has(result.eventId)
+          )
+            readers.set(result.eventId, {
+              ...row.media,
+              read,
+              until: now() + 60000,
+            })
           if (
             row.reply &&
             (kind === 'private' || mentioned) &&
