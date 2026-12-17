@@ -46,8 +46,8 @@ function setup(options = {}) {
     attempt,
     calls,
     access,
-    advance() {
-      time += 60001
+    advance(ms = 60001) {
+      time += ms
     },
   }
 }
@@ -126,6 +126,29 @@ test('an unavailable query API or missing friendship is not a user opt-out', asy
     assert.equal(ls(name).permissions.lookupError, undefined)
     assert.ok(ls(name).actions.includes('send'))
   }
+})
+test('a full day of group attempts does not mute the other group or a DM', async () => {
+  const { attempt, advance, calls } = setup({ send: true })
+  for (let i = 0; i < 1000; i++) {
+    if (i % 20 === 0) advance()
+    await attempt(i)
+  }
+  advance()
+  await assert.rejects(attempt(1000), /send_rate_limited/)
+  await attempt(1001, 'b')
+  await attempt(1002, 'p')
+  assert.equal(calls.filter((c) => c.length === 3 && c[1] === 'a').length, 1000)
+  advance(86400001)
+  await attempt(1003)
+  assert.deepEqual(calls.at(-1), ['group', 'a', 'hi'])
+})
+test('short private burst limits expire without blocking group sends', async () => {
+  const { attempt, advance } = setup()
+  for (let i = 0; i < 5; i++) await attempt(i, 'p')
+  await assert.rejects(attempt(5, 'p'), /send_rate_limited/)
+  await attempt(6, 'a')
+  advance(1000)
+  await attempt(7, 'p')
 })
 test('per-target budget is enforced even across unique request ids', async () => {
   const { attempt, advance, calls } = setup()
