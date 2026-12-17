@@ -100,6 +100,25 @@ test('media stays out of delivery and is checked again after asynchronous resolu
   await assert.rejects(slow, /no_media_access/)
   await assert.rejects(call('media.read', p), /no_media_access/)
 })
+test('mention-only groups still get structured mentions in full delivery mode', async (t) => {
+  const { host, call } = await start(t, [channels[0]])
+  host.state('ready')
+  await call('subscriptions.create', spec)
+  assert.equal(host.receivesGroup('same-peer'), false)
+  assert.equal(host.receivesGroup('same-peer', true), true)
+  assert.equal(host.receivesGroup('other', true), false)
+  for (const mentioned of [false, undefined, 'true']) {
+    host.accept({ ...event, full: true, mentioned, content: '@bot' })
+    assert.equal(await call('inbox.pull', spec), null)
+  }
+  host.accept({ ...event, full: true, mentioned: true })
+  host.accept(event)
+  const packet = await call('inbox.pull', spec)
+  assert.equal(packet.event.mentioned, true)
+  await call('inbox.ack', { ...spec, deliveryId: packet.deliveryId })
+  assert.equal(await call('inbox.pull', spec), null)
+  assert.equal((await call('status')).queued, 1)
+})
 test('full visibility is per group, independent of reply, and requires observed evidence', async (t) => {
   const { host, call } = await start(t, [
     { ...channels[0], receive: 'all', reply: spec },

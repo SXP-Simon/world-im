@@ -233,8 +233,10 @@ export function qqReceiver(token, { appId, channels }, now = Date.now) {
   })
   return {
     server: service,
-    receivesGroup: (openid) =>
-      source({ kind: 'group', openid })?.receive === 'all',
+    receivesGroup(openid, mentioned = false) {
+      const row = source({ kind: 'group', openid })
+      return Boolean(row && (row.receive === 'all' || mentioned === true))
+    },
     owns: (event) => Boolean(source(event)?.reply),
     state(next) {
       requireThat(
@@ -261,9 +263,9 @@ export function qqReceiver(token, { appId, channels }, now = Date.now) {
         const row = source(event)
         if (!row) return
         const full = kind === 'group' && event.full === true
-        if (full && row.receive !== 'all') return
         const mentioned =
           kind === 'group' && (!full || event.mentioned === true)
+        if (full && row.receive !== 'all' && !mentioned) return
         const { messageId, senderOpenid, content } = event
         for (const field of [event.openid, messageId, senderOpenid])
           requireThat(
@@ -276,7 +278,7 @@ export function qqReceiver(token, { appId, channels }, now = Date.now) {
           kind === 'group' || senderOpenid === event.openid,
           'invalid_sender',
         )
-        if (full) observed.add(row.key)
+        if (full && row.receive === 'all') observed.add(row.key)
         const media =
           row.media && (kind === 'private' || mentioned) && event.media?.length
             ? event.media
