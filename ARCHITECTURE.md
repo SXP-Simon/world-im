@@ -1,75 +1,95 @@
-# World 的四个命令和两个输出入口
+# World 与 Penguin 的消息连接
 
-此文给出当前三个开发分支的共同设计。用例里的平台名、路径和会话都是示例，支持情况以 `world ls` 的实际能力和文末验收表为准。
+**群、会话和连接各自存在。** 可以先建一个空会话，再选一个飞书话题。也可以先打开话题，再选择一个已有会话。删除连接只影响后续收发，原来的群与会话历史都保留。
+
+| 对象 | 用户会问什么 | 操作 | 谁负责 |
+| --- | --- | --- | --- |
+| 消息位置 Scope | 我能访问哪些群、私聊和话题 | `world ls / watch / call` | World 与平台适配器 |
+| 会话 Session | 哪个 Agent 来处理，沿用哪段历史 | `penguin session create / ls` | Penguin |
+| 连接 Hook | 哪里的消息交给谁，什么结果可以发到哪里 | `world hook ls / set / rm` | 由 Penguin 实现，World CLI 调用 |
 
 ```mermaid
 flowchart LR
-    U[用户 / 脚本] --> C[World CLI]
-    A[Agent] -->|受限操作| C
-    C -->|ls · watch · call| W[World 运行时]
-    C -->|hook| H[宿主管理接口]
-    W <-->|适配器| P[平台]
-    H --> I[输入 Hook]
-    H --> O[输出 Hook]
-    W -->|可见事件| I
-    I -->|按需启动| S[Session / Task]
-    S -->|完整公开消息| O
-    O -->|核验后投递| W
-    S --- A
+  F[飞书 · 发布话题] <-->|chat · 被点名后回复| A[会话 1 · 对话]
+  F -->|watch42 · 仅观察| B[会话 2 · 工作总结]
+  Q[QQ · 测试群] -->|study · 仅观察| B
+  B -->|daily · 只发本地任务的最终回答| D[飞书 · 日报群]
 ```
 
-## 谁负责什么
+箭头表示授权方向。**旁听不会自动生成日报。** 挂在会话 2 上的两路观察各有自己的短时窗口。用户可以分别查询。它们不会自动进入会话历史或模型输入。日报只跟随该会话新发起的、合格的本地用户任务。如果以后要把观察内容交给模型总结，需要单独设计读哪些来源、披露给谁以及发送前如何确认。图中跨平台组合是设计示例。实测范围见末尾。
 
-| 入口 | 归属 | 关键约束 |
-| --- | --- | --- |
-| `world ls [scope]` | World | 展示子资源、支持的事件和动作。路径可以改名，身份与权限使用稳定键 |
-| `world watch <scope>` | World | 订阅进程存活期间的事件。正式挂载使用租约、收件位置与确认机制 |
-| `world call <action>` | World | 只执行适配器已注册的动作。显式答复与自动输出共用原事件许可 |
-| `world hook ls/set/rm/rotate` | 当前宿主 | 管理命名关系和 Session，沿用版本前置条件。没有宿主时返回清晰错误，前三个入口仍可独立工作 |
+## 从两个入口操作同一组连接
 
-World 核心只认 Scope、Event、Action。平台接入负责身份、原始事件证据、回复额度和格式。宿主管理进程、授权、任务和投递记录。具体人设、学习和偏好留在 Agent 层。Penguin 兼容入口与新入口应当读写同一份挂载库。
+以下是界面交互设计与已实现的命令对应关系。已验证两个 CLI 和本地 Server，日用桌面仍是原来的消息绑定界面。示例中的路径和 ID 需要替换。`world` 指 `node src/cli.mjs`，`penguin` 指已构建的 Penguin CLI。
 
-## 三种常见挂载
+| 界面动作 | 命令或行为 |
+| --- | --- |
+| 在会话侧栏查看消息连接 | `world hook ls --session s1 --status` |
+| 从 World 选位置 | `world ls`，逐层展开 `world ls fs1/team`、`world ls fs1/team/thread/42`，保存叶节点的 `key` 和路径 |
+| 查看某话题有哪些会话在用 | `world hook ls --scope fs1/team/thread/42` |
+| 选已有会话 | `penguin session ls --agent-id ema --json`，使用完整 ID，检查项目、Agent、工作区与审批模式 |
+| 新建会话 | `penguin session create --agent-id ema --workspace <目录> --json`，返回 `sessionId`，不会开启任务。已登记受限工具的 Agent 另带 `--approve always-ask` |
+| 设定收发规则 | 以 `world ls` 返回的 `events`、`actions`、`output` 过滤可选项。新建连接用下方完整 `set` |
+| 只换会话 | `world hook set chat --session s3 --if-version 1`。其他设置沿用原值 |
+| 解除连接 | `world hook rm chat --if-version 2`。其他连接、会话和消息均保留 |
+
+每条连接恰好有一个消息位置和一个会话。多条连接可共享任一端。目录深度由适配器决定。父目录可以列出话题，不能据此获得子话题的收发权限。私聊与群聊、两个群、同群不同话题都有不同的稳定键。
 
 ```sh
-world hook set chat --scope qq1/group5 --session s1 --on mention --back origin --emit final
-world hook set study --scope qq1/group5 --session s2 --on message --observe
-world hook set daily --scope fs1/report --session s2 --on none --back scope --emit final
+world hook set chat --scope fs1/team/thread/42 --scope-id <所选话题的key> --session s1 --on mention --back origin --emit each --markdown
+world hook set study --scope qq1/group5 --scope-id <所选群的key> --session s2 --on message --observe
+world hook set daily --scope fs1/report --scope-id <日报群的key> --session s2 --on none --back scope --emit final
 ```
 
-- chat 把本次任务的公开回答发回原始事件。没有原事件时禁止回原处。原事件许可不可转给其他来源。
-- study 只读，不启用模型，不把旁听正文自动拼到提示里。一个 Session 可以旁听多个范围，查询按挂载与版本隔离。
-- daily 仅在目标有独立发送许可时成立。只投递指定会话获准的本地任务，不能把其他群或私聊发起的任务一起转走。挂载不创建定时任务。
-- 默认保持历史隔离。给予额外任务来源共享上下文的授权与准许向某处外发是两件事。已经写入 Session 的历史不会因为解除挂载而消失。
+- 新建成功返回 v1。带 `--scope` 的更新是完整替换，需要提供所有保留项和 `--if-version`。交互式客户端应同时传 `--scope-id`，旧脚本仍可用路径。省略 `--scope` 表示只换会话，禁止夹带收发策略。
+- `scope_mismatch` 表示路径和用户选中的目标不一致。重新选择消息位置。`stale_hook` 表示页面的连接版本已过期。刷新后让用户核对差异，不自动用新版本覆盖。
+- 只换会话时按已存键定位，即使别名被占用也不跟随错误群。新建成功但关联失败时，保留空会话并指出其 ID，用户可重新选择。旧连接保持有效。
 
-## 两条发送路径
+## 在群里说“我们重新开个对话吧”
 
-1. Agent 显式操作。宿主为正在执行的任务提供限定能力，执行固定参数的 World 操作。模型拿不到管理员凭据或任意命令执行能力。
-2. 普通文字自动投递。只接受主会话完整的公开助手文字。排除思考、工具、子任务、压缩输出、增量和日志。每条按顺序交付，最终模式只在成功结束后提交最后答复。
+1. 确定性命令 `/new` 先走[宿主命令表](https://github.com/SXP-Simon/penguin-harness/blob/feat/world-trigger/plugins/world-trigger/src/command-map.ts)，无需模型。自然语言走当前任务的原生工具审批。仅说“已切换”不能证明切换。
+2. 宿主验证原始入站、授权发言者、直接点名或私聊、无附件、唯一候选、当前会话及版本。引用、回放、模型输出和最近活跃会话都不能提供权限。
+3. 同一事件先占位，创建同一 Agent 的空会话，再校验原事件与版本，提交这一条连接。其他旁听、日报、旧历史不动。已经提交给平台的消息无法撤回，未提交的旧结果失效。
+4. `rotate` 是保留的兼容组合命令。模型只可申请当前事件的操作，不持有通用创建、选择其他会话或编辑连接的管理员权限。不能让两次任意 Shell 调用代替受保护的组合操作。
 
-| 选项 | 语义 |
+## 哪些内容可以发出去
+
+| 选择 | 允许的来源与目标 |
 | --- | --- |
-| `--on mention/message/none` | 按点名、按消息、关闭输入 |
-| `--back origin/scope/none` | 仅原事件、明确目标、关闭输出 |
-| `--emit final/each/none` | 最终文字、每条完整文字、不投递 |
-| `--split message/line`、`--markdown` | 分行与消息选择相互独立。富文本需要目标支持 |
+| `--observe` | 只存授权观察，不启动模型，不自动转发 |
+| `--back none` | 匹配时可启动任务，默认不回发 |
+| `--back origin` | 本次入站触发的任务回到原事件。默认一个自动回复方，明确回复后不追加 |
+| `--on none --back scope` | 不订阅入站，只将合格的本地会话输出投到有独立发送许可的位置 |
+| `--emit final / each / none` | 成功结束的最终回答、逐条完整公开文字、关闭自动投递。逐条模式已经发出的内容不会因任务失败而撤回 |
 
-一条原消息默认只能有一个自动回复方。每次实际发送都需重新检查版本、来源、额度和目标。显式回复后抑制自动重复，发送结果不明时停止。单次回复的 QQ 接入不能在未获许可时改发主动消息，也不能悄悄退回到另一个群。
+只转交主任务公开文字，排除增量、工具、子任务、思考和压缩记录。`--split line` 与 `--markdown` 受目标能力限制。每次发出前复核版本、来源、目标和额度。结果不明时不自动重发。一个会话曾经承担 IM 任务，就不能再作为独立输出会话，反向也受限。额外授权 `--share-context` 会共享对话历史，不能用它保证私聊隔离。
 
-## 会话切换
+## 宿主和接收端
 
-- 直接命令 `/new` 由宿主优先匹配。真实授权输入只有一个可操作的对话挂载时才切换，无需模型。
-- 自然语言请求允许 Agent 调用 `world hook rotate --current`。宿主从当前任务绑定解出事件、Session 和版本，不查询最近活跃会话。引用、回放、自发消息、越权和歧义一律不能切换。
-- 两条路径使用同一切换事务。保留旧会话和旁听关系，版本递增，旧任务未提交的输出失效。重复投递不能造成第二次切换。
+```mermaid
+flowchart LR
+  CLI[World CLI] -->|ls · watch · call| W[平台运行时]
+  CLI -->|hook| H[Penguin Hook 服务]
+  R[Penguin Receiver 插件] -->|装载| W
+  R -->|启动与回收| H
+  QQ[QQ 网关] <--> W
+  FS[飞书 SDK] <--> W
+  W -->|事件与投递凭据| H
+  H -->|必要时发起任务| S[Penguin Session]
+  S -->|公开输出| H
+  H -->|逐条检查后提交| W
+```
 
-## 验收路径
+CLI 退出不影响常驻接收。平台令牌、连接和临时回执留在受信服务内。宿主持久化连接、版本与去重状态。进程重启不保证补投，最近消息、旁听和活动计数只在内存中。`world hook ls --status` 能区分已观察、已启动任务、已回原处、已向指定位置发送和未确认。它无法证明平台从未投递某条消息。
 
-| 场景 | 基线与新目标 |
+## 验收与复现
+
+| 证据 | 覆盖范围 |
 | --- | --- |
-| 两群三挂载和直接 /new | [已验证的 QQ 实验及独立版本号](https://github.com/SXP-Simon/penguin-harness/blob/feat/world-receiver/plugins/world-receiver/HOOK-BENCH.md) |
-| 统一入口和进程管理 | 启动一次宿主，两个客户端交叉读写。退出、重复启动和重启均不产生双消费 |
-| 独立输出 | 三条完整助手文字分别验证 each、final、none。手工发起的任务只送指定目标 |
-| Agent 自行切换 | 核对实际模型工具调用、CLI 返回、挂载版本和新旧会话历史。单纯文本匹配不算成功 |
-| 平台差异 | QQ 真实能力与模拟输出分别计数。飞书同一群两个话题验证独立地址与回复，未获取真实账号证据前只报告模拟结果 |
+| [QQ 双群自然语言实测](https://github.com/SXP-Simon/penguin-harness/blob/feat/world-receiver/plugins/world-receiver/AGENT-BENCH.md) | 真实 QQ、Penguin、模型。4 人群只观察，5 人群前后各回一次。一次审批切换 chat。对应提交单独列明 |
+| [QQ 直接命令对照](https://github.com/SXP-Simon/penguin-harness/blob/feat/world-receiver/plugins/world-receiver/HOOK-BENCH.md) | 单独一轮真实 `/new`。可和自然语言路径比较 |
+| [新建与更换会话](https://github.com/SXP-Simon/penguin-harness/blob/feat/world-receiver/plugins/world-receiver/test/session-hook-smoke.mjs) | 真实命令与 Server，飞书 SDK 模拟网络。两种入口、错误目标、并发保护与解绑，零模型任务 |
+| [独立输出](https://github.com/SXP-Simon/penguin-harness/blob/feat/world-receiver/plugins/world-receiver/test/feishu-agent-smoke.mjs) | 真实模型与普通用户任务、原话题卡片、独立日报与撤销。飞书网络模拟，未验证真实租户 |
+| [受限工具](https://github.com/SXP-Simon/penguin-harness/blob/feat/world-receiver/plugins/world-receiver/test/current-agent-smoke.mjs) | 真实模型申请当前操作、明确回复与自动回复抑制。未开放通用平台管理权限 |
 
-配套实现见 [Penguin Hook](https://github.com/SXP-Simon/penguin-harness/pull/2) 和 [Receiver](https://github.com/SXP-Simon/penguin-harness/pull/3)。
+[命令与本地接收窗口](SCOPES.md) · [Hook 配置和回退](https://github.com/SXP-Simon/penguin-harness/blob/feat/world-trigger/plugins/world-trigger/IM-HOOK.md) · [Receiver 与联合预览](https://github.com/SXP-Simon/penguin-harness/blob/feat/world-receiver/plugins/world-receiver/README.md)
