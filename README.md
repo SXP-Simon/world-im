@@ -24,6 +24,17 @@ node examples/platform-smoke.mjs ../penguin-world-trigger/packages/cli/dist/peng
 
 ### QQ 接收端
 
+群默认只收点名。宿主可逐群配置 `"receive":"all"`，随后 `world watch qq/dev --event message` 能观察平台实际投递的群消息。用 `world ls qq/dev --json` 查看 fullEventObserved。普通群消息不能取得附件或回复资格。群的点名和媒体使用 mention 订阅，私聊使用 message。收件范围与主动发言权限各自独立。
+
+在对应频道单独设置 `"media":{"subscription":"ask","consumer":"agent"}` 后，投递只列出附件种类。以下操作会在本机按需取件，结果可能包含私人数据，避免直接写入日志。确认投递后不能再读取。
+
+```powershell
+$d = node src/cli.mjs inbox pull ask --consumer agent --json | ConvertFrom-Json
+if ($d.event.media) {
+  $media = node src/cli.mjs call media.read --subscription ask --consumer agent --delivery $d.deliveryId --event $d.event.eventId --json | ConvertFrom-Json
+}
+```
+
 [Penguin 连接配置与真机记录](https://github.com/SXP-Simon/penguin-harness/blob/feat/world-receiver/plugins/world-receiver/QQ.md) · [QQ 运行时](src/qq-receiver.mjs) · [事件字段](contract/README.md)
 
 在已配置本地令牌和端口的客户端执行 `node src/cli.mjs status --json`。下面的命令要求宿主启用真实模式并授权了别名 dev。客户端不需要 QQ 密钥。

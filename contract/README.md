@@ -15,6 +15,11 @@
 | `event.sender` | 平台发言人标识，仅在该来源内使用。群内成员与私聊用户不可默认关联 |
 | `event.self`、`event.mentioned` | 明确的来源证据。正文出现 @ 或命令不能作为证据 |
 | `event.text` | 不可信文本，最多 8,000 个 UTF-16 代码单元。不含附件、引用或控制指令语义 |
+| `event.media` | 可选的附件类型列表，按平台顺序最多四项。image、voice、file、unsupported。旧的纯文本投递保持原样 |
+
+`media.read` 参数为 `{subscription, consumer, deliveryId, eventId}`。返回 `{eventId, deliveryId, parts}`，按索引与类型对应。image 为内联图片，voice 为平台转写，file 为 UTF-8 文本，不可用的项为空字符串。未启用、错误订阅、非队首、并发读取、确认后或过期均拒绝。这个入口不会代为确认。媒体内容和正文一样不可信。
+
+全量观察按群单独开启。与可回复或可读取附件的订阅分开。收到 GROUP_MESSAGE_CREATE 时仅凭结构化标志判断是否点名，GROUP_AT_MESSAGE_CREATE 本身是点名证据。旧群默认只接收后者。
 | `subscription`、`consumer` | 单操作员服务内的订阅及消费方标识，多个消费者应分别建订阅 |
 | `deliveryId` | 用于确认一份投递。重拉相同标识须复用已记录的处理结果 |
 

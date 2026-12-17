@@ -6,6 +6,53 @@ import { fileURLToPath } from 'node:url'
 import { qqPeer, qqReceiver } from '../src/qq-receiver.mjs'
 
 const token = 'd'.repeat(48)
+test('CLI resolves media only for an outstanding receipt', async (t) => {
+  const { host, call } = await start(t, [{ ...channels[0], media: spec }])
+  host.state('ready')
+  await call('subscriptions.create', spec)
+  host.accept({ ...event, media: ['voice'] }, undefined, async () => [
+    '示例转写',
+  ])
+  const d = await call('inbox.pull', spec)
+  const read = async () => {
+    const child = spawn(
+      process.execPath,
+      [
+        fileURLToPath(new URL('../src/cli.mjs', import.meta.url)),
+        'call',
+        'media.read',
+        '--event',
+        d.event.eventId,
+        '--subscription',
+        spec.subscription,
+        '--consumer',
+        spec.consumer,
+        '--delivery',
+        d.deliveryId,
+        '--json',
+      ],
+      {
+        windowsHide: true,
+        env: {
+          ...process.env,
+          WORLD_TOKEN: token,
+          WORLD_PORT: String(host.server.address().port),
+        },
+      },
+    )
+    let output = ''
+    child.stdout.setEncoding('utf8').on('data', (chunk) => {
+      output += chunk
+    })
+    const [code] = await once(child, 'close')
+    return { code, output }
+  }
+  const result = await read()
+  assert.equal(result.code, 0)
+  assert.deepEqual(JSON.parse(result.output).parts, ['示例转写'])
+  await call('inbox.ack', { ...spec, deliveryId: d.deliveryId })
+  assert.deepEqual(await read(), { code: 1, output: '' })
+})
 test('media stays out of delivery and is checked again after asynchronous resolution', async (t) => {
   const { host, call } = await start(t, [{ ...channels[0], media: spec }])
   host.state('ready')

@@ -18,6 +18,7 @@ const syntax = {
   'subscriptions.create': ['subscription', 'on event consumer'],
   'inbox.pull': ['subscription', 'consumer'],
   'inbox.ack': ['subscription deliveryId', 'consumer'],
+  'media.read': ['', 'consumer subscription delivery event'],
   'demo.replay': ['on', ''],
   'demo.inject': ['on', 'id sender text mention self'],
   reply: ['', 'event dry-run live subscription consumer delivery'],
@@ -85,7 +86,10 @@ async function cli(argv) {
   let head = argv.shift()
   if (head === 'call') {
     head = argv.shift()
-    requireThat(head === 'reply' || head === 'send', 'unknown_action')
+    requireThat(
+      ['reply', 'send', 'media.read'].includes(head),
+      'unknown_action',
+    )
   }
   if (head === 'serve') {
     requireThat(!argv.length, 'invalid_arguments')
@@ -137,6 +141,19 @@ async function cli(argv) {
     self: !!v.self,
     dryRun: !!v['dry-run'],
   })
+  if (op === 'media.read') {
+    requireThat(
+      v.consumer && v.subscription && v.delivery && v.event,
+      'missing_media_receipt',
+    )
+    Object.assign(params, {
+      subscription: v.subscription,
+      deliveryId: v.delivery,
+      self: undefined,
+      mentioned: undefined,
+      dryRun: undefined,
+    })
+  }
   if (v.live) {
     requireThat(
       !v['dry-run'] && v.subscription && v.consumer && v.delivery && v.event,
@@ -167,7 +184,10 @@ async function cli(argv) {
     } else params.frame = JSON.parse(input)
   }
   const controller = new AbortController()
-  const deadline = setTimeout(() => controller.abort(), 5000).unref()
+  const deadline = setTimeout(
+    () => controller.abort(),
+    op === 'media.read' ? 30000 : 5000,
+  ).unref()
   const response = await fetch('http://127.0.0.1:' + port + '/v1', {
     method: 'POST',
     headers: {
