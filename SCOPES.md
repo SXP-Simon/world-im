@@ -39,7 +39,9 @@ world call send qq1/dev --dry-run
 | `world ls <scope> --messages 20 --source platform --scope-id <key>` | 显式向支持的适配器查询一页。不能拿本地记录替代平台结果 |
 | `world ls <scope> --event <id>` | QQ 查询仍在待确认队列里的本范围事件，被允许的动作可能为空。模拟器返回离线原事件能力 |
 | `world watch <scope> [--event mention] --json` | 监听当前可见事件，每行一个 JSON，含 scope、scopeId、type、eventId。Ctrl+C 结束。断线报错，恢复后需要重新监听 |
-| `world call send <scope> --dry-run` | 模拟主动外发。QQ 真实运行时没有暴露这项主动发送能力 |
+| `world call send <scope> --dry-run` | 仅模拟环境，用于检查示例动作 |
+| `world ls <scope> --permissions --scope-id <key>` | 对已开放权限查询的具体会话进行一次平台查询 |
+| `world call send <scope> --live --scope-id <key> --request-id <id>` | 从标准输入读正文，主动向明确授权的目标发送 |
 | `world call reply --event <id> --dry-run` | 模拟回复，必须有原事件。只有订阅或监听实际命中的事件有模拟回执 |
 
 **监听与查询**　watch 只活在当前进程中。省略过滤条件时，点名群只收点名，全量群按实际可见范围接收普通消息与点名。自己发的、范围外的消息不进入最近消息缓存。模拟器每个范围保留 32 条，QQ 需逐范围显式设置 recent。最多 100 条、1 小时，离开绑定或服务退出时清空。结果按接收顺序返回，标出 source=local、coverage 和 complete=false。返回空数组只说明本地窗口里没有符合条件的记录。recent_disabled 表示未开启，container_only 表示不是可读取的会话。
@@ -75,11 +77,39 @@ world call reply --event <id> --subscription <name> --consumer <owner> --deliver
 world call media.read --event <id> --subscription <name> --consumer <owner> --delivery <receipt>
 ```
 
+## QQ 主动发送
+
+先按 [Receiver 配置](https://github.com/SXP-Simon/penguin-harness/blob/feat/world-receiver/plugins/world-receiver/QQ.md#主动文本与权限) 为每个会话单独开启 `permissions: true`（只查）或 `send: true`（允许尝试发送）。旧配置默认关闭。全量收件、原事件回复和主动发言是三个独立选择。以下命令面向本地操作员，无需 Session、入站消息编号或挂载。
+
+```sh
+world ls qq1/group5 --json
+world ls qq1/group5 --permissions --scope-id "$KEY" --json
+```
+
+将 `KEY` 设为核对过的第一步结果中的 `key`。普通 `ls` 只读本地快照。显式查询会访问 QQ，结果里 `proactive` 为 `allowed`、`denied` 或 `unknown`，群另列 `receive`。`localSend` 是本地许可。`targetKnown` 表示已定位到真实目标。`actions` 出现 `send` 只代表可以发起检查。网关变更会更新对应字段，重连清除旧结论。
+
+下面这条命令会真实发送一次，先确认收件人和正文。每次调用会重新检查平台开关，也可能因配额或平台审核失败。仅支持非空纯文本，最多 1500 个 UTF-16 码元。
+
+```sh
+printf '%s' '明早九点开会' | world call send qq1/group5 --live --scope-id "$KEY" --request-id meeting-01 --json
+```
+
+| 结果 | 处理 |
+| --- | --- |
+| `target_unknown` | 等待这个会话的匹配入站，或由管理员配置已核验的目标 |
+| `send_not_enabled` / `read_only` | 核对本地配置、连接和权限快照。若开关刚恢复，显式刷新 |
+| `permission_unavailable` / `permission_changed` | 未能取得可信授权或期间收到变更。重新查看状态 |
+| `send_denied` | 发送被拒绝。检查对应会话的主动开关，不能借用另一个群的回复资格 |
+| `permission_rate_limited` / `send_rate_limited` | 减少查询或发送频率 |
+| `duplicate_output` / `send_unconfirmed` / 超时 | 先核实原会话是否收到，不能换编号盲目重试 |
+
+请求标识按目标去重 5 分钟，最多 4096 个在途或近期键，与限流状态一样保存在内存中。重启后不保证防重。一次有效回执只代表平台受理，不证明对方已读。离线验证运行 `node --test test/permissions.test.mjs test/qq-access.test.mjs test/qq-send.test.mjs`。
+
 ## 先确认用途再操作
 
 `world binding` 只管理持久关联，使用 `WORLD_HOOK_PORT` 和 `WORLD_HOOK_TOKEN`。它们与平台端口、凭据分离。`world binding ls --status` 不读取消息。完整创建、更换会话和受限当前事件操作见[消息绑定指南](https://github.com/SXP-Simon/penguin-harness/blob/feat/world-trigger/plugins/world-trigger/IM-HOOK.md)。
 
-已单独授权的飞书群可使用 `world call send fs1/report --scope-id <key> --request-id <本次请求编号> --live`。正文从标准输入提供，可加 `--markdown`。每次新发送使用新的请求编号，超时后先核实实际结果。不要用改编号的方式重试。运行时的防重窗口有限且不会跨重启保留。Hook 执行器另有持久记录。QQ 接入未开放独立发送。
+已单独授权的飞书群可使用 `world call send fs1/report --scope-id <key> --request-id <本次请求编号> --live`。正文从标准输入提供，可加 `--markdown`。每次新发送使用新的请求编号，超时后先核实实际结果。不要用改编号的方式重试。运行时的防重窗口有限且不会跨重启保留。Hook 执行器另有持久记录。
 
 原事件操作先查 `world ls fs1/team/thread/42 --event <id>`。支持 `reaction.add` 时仅可选择已登记值。回执和选择值均须有效。操作者示例与 SDK 网络边界见[飞书适配](https://github.com/SXP-Simon/penguin-harness/blob/feat/world-receiver/plugins/world-receiver/FEISHU.md)。平台参数、事件编号或同一选项重复传入时，CLI 拒绝执行。
 
