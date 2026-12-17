@@ -9,6 +9,43 @@ import { promisify } from 'node:util'
 import { hookRequest, invokeHost } from '../src/hook.mjs'
 
 const op = (line) => hookRequest(line.split(' ')).request
+test('independent output options never fall through to a legacy host', async (t) => {
+  const line =
+    'set daily --scope fs1/report --session s2 --on none --back scope --emit each --split line --markdown'
+  const daily = op(line)
+  assert.deepEqual(daily, {
+    op: 'set',
+    name: 'daily',
+    scope: 'fs1/report',
+    session: 's2',
+    on: 'none',
+    back: 'scope',
+    emit: 'each',
+    split: 'line',
+    markdown: true,
+  })
+  for (const key of ['none', 'scope ', 'each', 'line'])
+    assert.throws(() => op(line.replace(' ' + key, ' invalid ')))
+  const urls = []
+  const srv = createServer((req, res) => {
+    urls.push(req.url)
+    res.writeHead(403)
+    res.end(JSON.stringify({ error: 'denied' }))
+  })
+  srv.listen(0, '127.0.0.1')
+  await once(srv, 'listening')
+  t.after(() => srv.close())
+  const env = {
+    WORLD_HOOK_PORT: String(srv.address().port),
+    WORLD_HOOK_TOKEN: 'a'.repeat(48),
+  }
+  for (const req of [
+    daily,
+    op('set chat --scope fs1/dev --session s1 --back origin --emit none'),
+  ])
+    await assert.rejects(invokeHost(req, env), /denied/)
+  assert.deepEqual(urls, ['/v2/hook', '/v2/hook'])
+})
 test('hook grammar keeps the authority and generation distinct', () => {
   assert.deepEqual(
     op(

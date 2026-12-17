@@ -3,7 +3,7 @@ import { id, requireThat } from './event.mjs'
 
 export const hookHelp = [
   'world hook ls [--scope <path>] [--session <id>] [--messages] [--current]',
-  'world hook set <name> --scope <path> --session <id> [--on <event>] [--back <target>] [--observe] [--share-context] [--if-version <n>]',
+  'world hook set <name> --scope <path> --session <id> [--on mention|message|none] [--back origin|scope|none] [--emit final|each|none] [--split message|line] [--markdown] [--observe] [--share-context] [--if-version <n>]',
   'world hook rm <name> --if-version <n>',
   'world hook rotate <name> --if-version <n>',
   'world hook rotate --current [--event <id>]',
@@ -16,6 +16,9 @@ const syntax = {
     'session',
     'on',
     'back',
+    'emit',
+    'split',
+    'markdown',
     'observe',
     'share-context',
     'if-version',
@@ -35,7 +38,14 @@ function version(raw) {
 
 export function hookRequest([op, ...args]) {
   requireThat(Object.hasOwn(syntax, op), 'unknown_hook_operation')
-  const flags = ['json', 'observe', 'share-context', 'current', 'messages']
+  const flags = [
+    'json',
+    'observe',
+    'share-context',
+    'current',
+    'messages',
+    'markdown',
+  ]
   const options = Object.fromEntries(
     [...syntax[op], 'json'].map((key) => [
       key,
@@ -84,8 +94,17 @@ export function hookRequest([op, ...args]) {
       requireThat(v.scope && v.session, 'scope_and_session_required')
       request.scope = v.scope
       request.session = id(v.session)
-      if (v.on !== undefined) request.on = v.on
-      if (v.back !== undefined) request.back = v.back
+      for (const [flag, values] of Object.entries({
+        on: ['mention', 'message', 'none'],
+        back: ['origin', 'none', 'scope'],
+        emit: ['each', 'final', 'none'],
+        split: ['message', 'line'],
+      })) {
+        if (v[flag] === undefined) continue
+        requireThat(values.includes(v[flag]), 'invalid_' + flag)
+        request[flag] = v[flag]
+      }
+      if (v.markdown) request.markdown = true
       if (v.observe) request.observe = true
       if (v['share-context']) request.shareContext = true
     } else requireThat(n !== undefined, 'version_required')
@@ -107,16 +126,26 @@ export async function invokeHost(request, env = process.env) {
   requireThat(token !== env.WORLD_TOKEN, 'separate_service_tokens')
   let response
   try {
-    response = await fetch('http://127.0.0.1:' + port + '/v1/hook', {
-      method: 'POST',
-      headers: {
-        'content-type': 'application/json',
-        authorization: 'Bearer ' + token,
+    // Older hosts silently ignore unknown fields. Fail before mutating a
+    // binding, especially when a caller explicitly disables output.
+    const extended =
+      request.op === 'set' &&
+      (request.on === 'none' ||
+        request.back === 'scope' ||
+        ['emit', 'split', 'markdown'].some((k) => Object.hasOwn(request, k)))
+    response = await fetch(
+      'http://127.0.0.1:' + port + (extended ? '/v2/hook' : '/v1/hook'),
+      {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          authorization: 'Bearer ' + token,
+        },
+        body: JSON.stringify(request),
+        signal: AbortSignal.timeout(30000),
+        redirect: 'error',
       },
-      body: JSON.stringify(request),
-      signal: AbortSignal.timeout(30000),
-      redirect: 'error',
-    })
+    )
   } catch {
     throw Error('hook_host_unavailable')
   }
