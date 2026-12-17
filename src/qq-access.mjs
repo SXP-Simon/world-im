@@ -1,5 +1,6 @@
 import { id, requireThat } from './event.mjs'
 const ranges = ['all', 'only_mention', 'mention_and_context']
+const unavailable = ['permission_api_denied', 'relationship_missing']
 
 // A peer fingerprint cannot be reversed. Resolve only from a matching
 // authenticated event or an operator-supplied, independently checked target.
@@ -42,7 +43,8 @@ export function qqAccess(rows, channels, source, now) {
       e.send &&
       client?.sendProactive &&
       e.openid &&
-      row.permissions.proactive !== 'denied'
+      row.permissions.proactive !== 'denied' &&
+      !row.permissions.lookupError
     ) {
       row.actions.push('send')
       row.output.scope = { maxMessages: 1, maxChars: 1500, markdown: false }
@@ -65,6 +67,7 @@ export function qqAccess(rows, channels, source, now) {
     if (typeof values.allow === 'boolean') {
       row.permissions.proactive = values.allow ? 'allowed' : 'denied'
       row.permissions.proactiveSource = origin
+      delete row.permissions.lookupError
     }
     if (e.kind === 'group' && ranges.includes(values.receive)) {
       row.permissions.receive = values.receive
@@ -85,6 +88,13 @@ export function qqAccess(rows, channels, source, now) {
     row.permissions.targetKnown = true
     advertise(row)
   }
+  function lookupFailed(row, error) {
+    row.permissions.proactive = 'unknown'
+    delete row.permissions.proactiveSource
+    if (unavailable.includes(error?.message))
+      row.permissions.lookupError = error.message
+    advertise(row)
+  }
   async function refresh(row) {
     const e = entries.get(row)
     requireThat(e && client, 'permission_unavailable')
@@ -103,9 +113,8 @@ export function qqAccess(rows, channels, source, now) {
     } catch (error) {
       if (e.version !== version) throw Error('permission_changed')
       // A failed proactive check must not widen a known receive restriction.
-      row.permissions.proactive = 'unknown'
-      delete row.permissions.proactiveSource
-      advertise(row)
+      lookupFailed(row, error)
+      if (unavailable.includes(error?.message)) throw Error(error.message)
       throw Error(
         error?.message === 'send_rate_limited'
           ? 'permission_rate_limited'
@@ -147,6 +156,8 @@ export function qqAccess(rows, channels, source, now) {
     try {
       await client.sendProactive(e.kind, e.openid, text, current)
     } catch (error) {
+      if (unavailable.includes(error?.message) && current())
+        lookupFailed(row, error)
       if (error?.message === 'send_denied' && current())
         update(row, { allow: false }, 'send')
       throw error

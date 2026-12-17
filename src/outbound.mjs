@@ -87,6 +87,8 @@ export function outbound(now) {
             'send_denied',
             'send_rate_limited',
             'permission_unavailable',
+            'permission_api_denied',
+            'relationship_missing',
             'permission_changed',
             'permission_rate_limited',
             'target_unknown',

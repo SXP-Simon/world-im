@@ -104,6 +104,29 @@ test('revocation during token exchange prevents POST and unknown outcomes never 
   await assert.rejects(attempt(2, 'p'), /duplicate_output/)
   assert.equal(sent, 1)
 })
+test('an unavailable query API or missing friendship is not a user opt-out', async () => {
+  for (const [name, code] of [
+    ['p', 'relationship_missing'],
+    ['a', 'permission_api_denied'],
+  ]) {
+    const { attempt, ls, access, host, calls } = setup()
+    access.permissions = async () => {
+      throw Error(code)
+    }
+    await assert.rejects(attempt(1, name), new RegExp(code))
+    assert.equal(ls(name).permissions.proactive, 'unknown')
+    assert.equal(ls(name).permissions.lookupError, code)
+    assert.ok(!ls(name).actions.includes('send'))
+    assert.deepEqual(calls, [])
+    access.permissions = async () => ({ allow: true })
+    await host.runtime.run('permissions', {
+      on: ls(name).on,
+      scopeId: ls(name).key,
+    })
+    assert.equal(ls(name).permissions.lookupError, undefined)
+    assert.ok(ls(name).actions.includes('send'))
+  }
+})
 test('per-target budget is enforced even across unique request ids', async () => {
   const { attempt, advance, calls } = setup()
   for (let i = 0; i < 20; i++) await attempt(i)

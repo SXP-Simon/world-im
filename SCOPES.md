@@ -97,6 +97,8 @@ printf '%s' '明早九点开会' | world call send qq1/group5 --live --scope-id 
 | 结果 | 处理 |
 | --- | --- |
 | `target_unknown` | 等待这个会话的匹配入站，或由管理员配置已核验的目标 |
+| `permission_api_denied` | 应用无权查询。核对应用接口资格，群内的主动开关仍未知 |
+| `relationship_missing` | 平台返回无好友关系，核对目标私聊是否已建立。不要改投其他账号 |
 | `send_not_enabled` / `read_only` | 核对本地配置、连接和权限快照。若开关刚恢复，显式刷新 |
 | `permission_unavailable` / `permission_changed` | 未能取得可信授权或期间收到变更。重新查看状态 |
 | `send_denied` | 发送被拒绝。检查对应会话的主动开关，不能借用另一个群的回复资格 |
