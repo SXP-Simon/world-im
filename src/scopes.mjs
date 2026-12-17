@@ -4,7 +4,7 @@ import { id, requireThat } from './event.mjs'
 // A container never inherits actions, watch access or reply rights.
 export function scopes(rows, describe) {
   const nodes = new Map([['', { children: new Set() }]])
-  const keys = new Set()
+  const keys = new Map()
   for (const row of rows) {
     const {
       on,
@@ -27,7 +27,7 @@ export function scopes(rows, describe) {
     }
     requireThat(!nodes.get(on).row && !keys.has(row.key), 'duplicate_channel')
     nodes.get(on).row = row
-    keys.add(row.key)
+    keys.set(row.key, on)
   }
   function lookup(on) {
     const node = nodes.get(on)
@@ -50,7 +50,15 @@ export function scopes(rows, describe) {
       requireThat(row, 'container_only')
       return row
     },
-    list(on) {
+    list(on, scopeId) {
+      if (scopeId !== undefined) {
+        const current = keys.get(scopeId)
+        requireThat(
+          current && (on === undefined || on === current),
+          'scope_mismatch',
+        )
+        on = current
+      }
       const { row, children } = lookup(on === undefined ? '' : on)
       const entries = Array.from(children, summary)
       if (!row) return entries

@@ -104,5 +104,7 @@ for (const single of [true, false])
         assert.deepEqual(JSON.parse(errors), { error: 'watch_disconnected' })
       assert.equal(JSON.parse(output).text, input.text)
       assert.equal(JSON.parse(output).eventId, sent.data.eventId)
+      assert.equal(JSON.parse(output).scope, spec.on)
+      assert.equal(JSON.parse(output).scopeId, JSON.parse(output).key)
     },
   )

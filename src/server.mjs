@@ -43,7 +43,8 @@ export function operatorServer(token, runtime, simulated = false) {
           const stop = runtime.watch(params, (event) => {
             // A slow observer cannot buffer an unbounded backlog. Reliable
             // delivery belongs to a separately acknowledged subscription.
-            if (!res.write(JSON.stringify({ simulated, data: event }) + '\n'))
+            const data = { ...event, scope: params.on, scopeId: event.key }
+            if (!res.write(JSON.stringify({ simulated, data }) + '\n'))
               res.destroy()
           })
           streams.add(res)

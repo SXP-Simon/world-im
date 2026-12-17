@@ -10,7 +10,7 @@ import { requireThat } from './event.mjs'
 // Named operands and flags, independent of the transport.
 const syntax = {
   status: ['', ''],
-  ls: ['on?', 'event messages limit since'],
+  ls: ['on?', 'event messages limit since scope-id'],
   watch: ['on', 'event once'],
   'bots.list': ['', ''],
   'channels.list': ['', 'bot'],
@@ -161,6 +161,7 @@ async function cli(argv) {
     dryRun: !!v['dry-run'],
   })
   if (op === 'ls') {
+    params.scopeId = v['scope-id']
     requireThat(
       v.messages || (!Object.hasOwn(v, 'limit') && !Object.hasOwn(v, 'since')),
       'messages_required',

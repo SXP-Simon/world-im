@@ -58,6 +58,12 @@ test('real child processes share the service and acknowledge one event', async (
   assert.deepEqual(call('ls', 'weixin1').events, ['message'])
   assert.deepEqual(call('ls', 'qq1/ops').events, ['mention'])
   assert.equal(call('ls', 'qq1/dev').dryRunOnly, true)
+  const oldKey = call('ls', 'lark1/team/thread/42').key
+  assert.equal(call('ls', '--scope-id', oldKey).on, 'lark1/team/thread/42')
+  assert.throws(
+    () => call('ls', 'lark1/team/thread/43', '--scope-id', oldKey),
+    /scope_mismatch/,
+  )
   assert.throws(() => call('call', 'demo', 'inject'), /unknown_action/)
   assert.throws(() => call('call', 'send', 'qq1/dev'), /simulation_only/)
   const spec = call(

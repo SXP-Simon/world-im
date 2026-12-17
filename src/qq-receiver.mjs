@@ -236,6 +236,13 @@ export function qqReceiver(
         case 'media.read':
           return readMedia(p)
         case 'ls':
+          if (p.scopeId !== undefined) {
+            requireThat(
+              !wantsMessages(p) && p.eventId === undefined,
+              'scope_only',
+            )
+            return tree.list(p.on, p.scopeId)
+          }
           if (wantsMessages(p)) return recent.list(target(p.on), p)
           if (p.eventId !== undefined) {
             const row = target(p.on)
