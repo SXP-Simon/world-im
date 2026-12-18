@@ -147,7 +147,12 @@ export function receiver(
     watch: ({ on, match }, emit) => {
       const row = target(on)
       const filter =
-        match ?? (row.receive === 'mention' ? 'mention' : 'message')
+        match ??
+        (row.receive === 'mention'
+          ? 'mention'
+          : row.receive === 'none'
+            ? row.events[0]
+            : 'message')
       return inbox.watch(selected({ on, match: filter }), filter, emit)
     },
     run(action, p = {}) {

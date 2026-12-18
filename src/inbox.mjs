@@ -1,5 +1,12 @@
 import { randomUUID } from 'node:crypto'
-import { channelKey, digest, id, message, requireThat } from './event.mjs'
+import {
+  channelKey,
+  digest,
+  id,
+  interaction,
+  message,
+  requireThat,
+} from './event.mjs'
 
 // Single process, one trusted local operator. Retain only admitted deliveries,
 // in memory until acknowledgement or expiry. Dedupe markers contain no text.
@@ -35,7 +42,10 @@ export class Inbox {
       controls === false || (controls === true && lease !== undefined),
       'control_lease_required',
     )
-    requireThat(match === 'message' || match === 'mention', 'invalid_match')
+    requireThat(
+      match === 'message' || match === 'mention' || match === 'interaction',
+      'invalid_match',
+    )
     const spec = {
       subscription: id(subscription),
       consumer: id(consumer),
@@ -101,7 +111,10 @@ export class Inbox {
   // Live taps use the same matching and dedup as queues, but own no cursor.
   // A Symbol keeps the ephemeral registration unreachable via pull/ack.
   watch(channel, match, emit) {
-    requireThat(match === 'message' || match === 'mention', 'invalid_match')
+    requireThat(
+      match === 'message' || match === 'mention' || match === 'interaction',
+      'invalid_match',
+    )
     requireThat(this.#subscriptions.size < 64, 'subscription_limit')
     const handle = Symbol()
     this.#subscriptions.set(handle, {
@@ -119,20 +132,26 @@ export class Inbox {
 
   receive(raw, scope, admitted) {
     this.sweep()
-    const event = message(raw)
-    if (event.self) return { status: 'self' }
-    if (scope !== 'all' && !(scope === 'mention' && event.mentioned))
+    const isInteraction = raw?.type === 'interaction.created'
+    const event = isInteraction ? interaction(raw) : message(raw)
+    if (!isInteraction && event.self) return { status: 'self' }
+    if (isInteraction) {
+      if (scope === 'none') return { status: 'outside_scope' }
+    } else if (scope !== 'all' && !(scope === 'mention' && event.mentioned))
       return { status: 'outside_scope' }
     // Proofs are delivery metadata only. Never publish them to live taps,
     // unleased queues, normal reads, or a recent-message cache.
     const proof = raw.control
-    if (!proof) admitted?.(event)
+    if (!proof && !isInteraction) admitted?.(event)
     const targets = []
     for (const { spec, pending, emit } of this.#subscriptions.values()) {
       if (
         spec.key !== event.key ||
         (proof && !spec.controls) ||
-        (spec.match === 'mention' && !event.mentioned)
+        (isInteraction
+          ? spec.match !== 'interaction'
+          : spec.match === 'interaction' ||
+            (spec.match === 'mention' && !event.mentioned))
       )
         continue
       const { consumer, subscription } = spec

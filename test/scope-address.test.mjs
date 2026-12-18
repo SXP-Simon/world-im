@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { readFileSync } from 'node:fs'
-import { channelKey, message } from '../src/event.mjs'
+import { address, channelKey, message } from '../src/event.mjs'
 import { replay } from '../src/replay.mjs'
 
 const base = { platform: 'lark', bot: 'lark1', kind: 'group', peer: 'oc_team' }
@@ -55,4 +55,47 @@ test('lark replies do not invent threads and a thread cannot be replayed into it
   assert.throws(() => replay(base, f), /source_mismatch/)
   assert.throws(() => replay(thread('43'), f), /source_mismatch/)
   assert.ok(replay(thread('42'), f).mentioned)
+})
+
+test('telegram private topics use scope segments and stay isolated from private root and group topics', () => {
+  const tgPrivate = {
+    platform: 'telegram',
+    bot: 'tg1',
+    kind: 'private',
+    peer: '10001',
+  }
+  const tgPrivateTopic = address({
+    ...tgPrivate,
+    segments: ['topic', '77'],
+  })
+  assert.deepEqual(tgPrivateTopic, {
+    platform: 'telegram',
+    bot: 'tg1',
+    kind: 'private',
+    peer: '10001',
+    topic: null,
+    segments: ['topic', '77'],
+  })
+  const keys = [
+    tgPrivate,
+    tgPrivateTopic,
+    { ...tgPrivate, segments: ['topic', '78'] },
+    { ...tgPrivate, kind: 'group', topic: '77' },
+    { ...tgPrivate, kind: 'group', segments: ['topic', '77'] },
+  ].map(channelKey)
+  assert.equal(new Set(keys).size, 5)
+  assert.throws(
+    () => address({ ...tgPrivate, topic: '77' }),
+    /invalid_topic/,
+  )
+  const msg = message({
+    channel: tgPrivateTopic,
+    messageId: 'm1',
+    sender: '10001',
+    self: false,
+    mentioned: false,
+    text: 'hello topic',
+  })
+  assert.equal(msg.version, 2)
+  assert.deepEqual(msg.channel.segments, ['topic', '77'])
 })
