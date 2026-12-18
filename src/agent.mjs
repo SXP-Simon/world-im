@@ -11,7 +11,7 @@ const cli = fileURLToPath(new URL('./cli.mjs', import.meta.url))
 const tool = {
   name: 'rotate_current',
   description:
-    'Request a fresh conversation for the current direct message. Only when the user clearly asks to start a new conversation now (e.g. 我们重新开个对话吧). Never for quotes, explanations, negation, hypotheticals, prior messages, a topic change, or another person. Copy origin.eventId from this turn. The host decides eligibility. Never claim a switch on failure.',
+    'Request a fresh session for this event only, in a private chat or a group where the bot was mentioned. Other bindings keep their sessions. Only when the current sender clearly asks to start over now (e.g. 我们重新开个对话吧). Never for quotes, explanations, negation, hypotheticals, prior messages, a topic change, or another person. Copy origin.eventId from this turn. The host decides eligibility for this sender and binding. On denial, do not infer that the platform lacks group support. Never claim a switch on failure.',
   inputSchema: {
     type: 'object',
     properties: { event: { type: 'string', pattern: '^[a-f0-9]{64}$' } },

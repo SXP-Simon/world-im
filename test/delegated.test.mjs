@@ -143,6 +143,11 @@ test('delegated tools relay only task fields and return narrow receipts', async 
   )
   for (const { inputSchema } of tools)
     assert.equal(inputSchema.additionalProperties, false)
+  const rotate = tools.find(t => t.name === 'rotate_current')
+  assert.match(rotate.description, /private chat or a group where the bot was mentioned/)
+  assert.match(rotate.description, /host decides/i)
+  assert.match(rotate.description, /other bindings keep their sessions/i)
+  assert.deepEqual(Object.keys(rotate.inputSchema.properties), ['event'])
   assert.match(tools[4].description, /personal confirmation/)
   assert.deepEqual(
     results.map((r) => JSON.parse(r.result.content[0].text)),
