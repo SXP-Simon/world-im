@@ -6,6 +6,7 @@ import { Inbox } from './inbox.mjs'
 import { Recent, wantsMessages } from './recent.mjs'
 import { platformReader } from './history.mjs'
 import { operatorServer } from './server.mjs'
+import { getManifest } from './manifests.mjs'
 
 // Adapters decide which upstream events are visible and hold the actual
 // platform handles. Only this local runtime can issue and consume receipts.
@@ -30,10 +31,14 @@ export function receiver(
   const extras = new Map()
   const tables = [readers, permits, extras]
   const observed = new Set()
-  const describe = (row) =>
-    row.receive === 'all'
-      ? { ...row, fullEventObserved: observed.has(row.key) }
-      : row
+  const describe = (row) => {
+    const manifest = getManifest(row.channel?.platform, mode)
+    const baseRow =
+      row.receive === 'all'
+        ? { ...row, fullEventObserved: observed.has(row.key) }
+        : row
+    return manifest ? { ...baseRow, manifest } : baseRow
+  }
   function sweep() {
     output.sweep()
     inbox.sweep()

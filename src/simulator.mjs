@@ -3,6 +3,7 @@ import { scopes } from './scopes.mjs'
 import { replay } from './replay.mjs'
 import { Inbox } from './inbox.mjs'
 import { Recent, wantsMessages } from './recent.mjs'
+import { getManifest } from './manifests.mjs'
 
 // Synthetic accounts only. Values are explicit policy examples, not platform defaults.
 export const examples = [
@@ -104,18 +105,22 @@ export const examples = [
 })
 
 export class Simulator {
-  #tree = scopes(examples, ({ on, receive, channel, recent }) => ({
-    recent,
-    events:
-      channel.kind === 'private'
-        ? ['message']
-        : receive === 'all'
-          ? ['message', 'mention']
-          : ['mention'],
-    actions: ['reply', 'send'],
-    dryRunOnly: true,
-    ...this.run('capabilities', { on }),
-  }))
+  #tree = scopes(examples, ({ on, receive, channel, recent }) => {
+    const manifest = getManifest(channel.platform)
+    return {
+      recent,
+      events:
+        channel.kind === 'private'
+          ? ['message']
+          : receive === 'all'
+            ? ['message', 'mention']
+            : ['mention'],
+      actions: ['reply', 'send'],
+      dryRunOnly: true,
+      ...(manifest ? { manifest } : {}),
+      ...this.run('capabilities', { on }),
+    }
+  })
   #box
   #recent
   #origins = new Map()
