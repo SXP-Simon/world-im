@@ -96,12 +96,14 @@ function delegatedResult(op, result) {
     return { bindings, artifacts }
   }
   if (op === 'propose') {
-    requireThat(
+    // Older hosts called the single-use private confirmation code proposalId.
+    // Accept their receipt, but never put the code in an agent or CLI result.
+    const legacy =
+      result?.pending === undefined &&
       typeof result?.proposalId === 'string' &&
-        /^[a-f0-9]{24}$/.test(result.proposalId),
-      'invalid_current',
-    )
-    return { proposalId: result.proposalId }
+      /^[a-f0-9]{24}$/.test(result.proposalId)
+    requireThat(result?.pending === true || legacy, 'invalid_current')
+    return { pending: true }
   }
   if (op === 'report') {
     requireThat(
@@ -138,9 +140,7 @@ export async function currentCLI(argv) {
     (profile === 'conversation' || profile === 'delegated') &&
       token &&
       /^[a-zA-Z0-9_-]{32,128}$/.test(token) &&
-      ![process.env.WORLD_TOKEN, process.env.WORLD_HOOK_TOKEN].includes(
-        token,
-      ) &&
+      ![process.env.WORLD_TOKEN, process.env.WORLD_HOOK_TOKEN].includes(token) &&
       port &&
       /^[1-9][0-9]{0,4}$/.test(port) &&
       +port <= 65535,

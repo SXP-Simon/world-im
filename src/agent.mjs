@@ -63,7 +63,7 @@ if (profile === 'delegated') {
   )
   add(
     'propose_bindings',
-    'Only on a direct administrator request in a paired private chat. Propose fresh shared or separate sessions for 2–8 listed group bindings. No history is merged or deleted. Ask the user to review and personally send /confirm <proposalId> in that private chat. Never confirm it yourself or claim it took effect.',
+    'Only on a direct administrator request in a paired private chat. Propose fresh shared or separate sessions for 2–8 listed group bindings. No history is merged or deleted. The host sends the review and private confirmation code directly to the user. Wait for their personal confirmation in the same chat. Never confirm it yourself or claim it took effect.',
     {
       mode: { type: 'string', enum: ['share', 'split'] },
       names: {
@@ -126,8 +126,7 @@ async function run(name, event, fields) {
   job.child.stdin.on('error', () => {}).end(input)
   const result = JSON.parse((await job).stdout)
   if (!rotate && !reply) return JSON.stringify(result)
-  if (rotate ? result?.rotated !== true : result?.replied !== true)
-    throw Error()
+  if (rotate ? result?.rotated !== true : result?.replied !== true) throw Error()
   return rotate ? 'Conversation switched.' : 'Original message answered once.'
 }
 

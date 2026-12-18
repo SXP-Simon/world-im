@@ -128,15 +128,15 @@ test('delegated tools relay only task fields and return narrow receipts', async 
   )
   for (const { inputSchema } of tools)
     assert.equal(inputSchema.additionalProperties, false)
-  assert.match(tools[4].description, /\/confirm <proposalId>/)
+  assert.match(tools[4].description, /personal confirmation/)
   assert.deepEqual(
     results.map((r) => JSON.parse(r.result.content[0].text)),
     [
       { bindings: [binding], artifacts: [artifact] },
-      { proposalId },
+      { pending: true },
       { artifactId, approved: true },
       { sent: true },
-      { proposalId },
+      { pending: true },
     ],
   )
   assert.deepEqual(
@@ -149,6 +149,24 @@ test('delegated tools relay only task fields and return narrow receipts', async 
       { op: 'propose', event, mode: 'split', names },
     ].map((action) => ['/v1/current', 'Bearer ' + token, action]),
   )
+})
+
+test('only the private preview can carry a confirmation code', async (t) => {
+  const propose = operations[1]
+  const { port } = await host(t, ({ mode }) =>
+    mode === 'share'
+      ? { pending: true, summary: '/confirm ' + proposalId }
+      : { pending: false, proposalId },
+  )
+  const { results } = await agent(port, [
+    propose,
+    ['propose_bindings', { mode: 'split', names }],
+  ])
+  assert.deepEqual(JSON.parse(results[0].result.content[0].text), {
+    pending: true,
+  })
+  assert.equal(results[1].result.isError, true)
+  assert.ok(!JSON.stringify(results).includes(proposalId))
 })
 
 test('no profile upgrade, approval, path, extra target, duplicate group or oversized report', async (t) => {
