@@ -2,6 +2,7 @@ import { createServer } from 'node:http'
 import { Simulator } from './simulator.mjs'
 import { requireThat } from './event.mjs'
 import { maxMediaBytes } from './media.mjs'
+import { negotiate } from './protocol.mjs'
 
 export function server(token) {
   return operatorServer(token, new Simulator(), true)
@@ -67,6 +68,10 @@ export function operatorServer(token, runtime, simulated = false) {
           return send(200, { simulated, data })
         }
         const { action, params } = JSON.parse(Buffer.concat(chunks).toString())
+        if (action === 'protocol') {
+          const data = { ...negotiate(params), simulated }
+          return send(200, { simulated, data })
+        }
         if (action === 'watch') {
           const stop = runtime.watch(params, (event) => {
             // A slow observer cannot buffer an unbounded backlog. Reliable

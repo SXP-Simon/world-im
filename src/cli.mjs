@@ -11,9 +11,11 @@ import { hookCLI, bindingHelp } from './hook.mjs'
 import { currentCLI } from './current.mjs'
 import { wantsMessages } from './recent.mjs'
 import { mediaInput } from './media-input.mjs'
+import { protocol } from './protocol.mjs'
 
 // Named operands and flags, independent of the transport.
 const syntax = {
+  protocol: ['', ''],
   status: ['', ''],
   ls: ['on?', 'event messages limit since scope-id source permissions'],
   watch: ['on', 'event once'],
@@ -237,6 +239,7 @@ async function cli(argv) {
       params = { on: params.on, scopeId: params.scopeId }
     }
   }
+  if (op === 'protocol') params = { major: protocol.major, required: ['scopes'] }
   if (op === 'media.read') {
     requireThat(
       v.consumer && v.subscription && v.delivery && v.event,
@@ -375,6 +378,15 @@ async function cli(argv) {
   const result = await response.json()
   clearTimeout(deadline)
   requireThat(response.ok, result.error || 'service_error')
+  if (op === 'protocol')
+    requireThat(
+      result.data?.major === protocol.major &&
+        Array.isArray(result.data.features) &&
+        result.data.features.includes('scopes') &&
+        typeof result.simulated === 'boolean' &&
+        result.data.simulated === result.simulated,
+      'invalid_world_protocol',
+    )
   if (v.permissions)
     requireThat(
       result.simulated === false &&

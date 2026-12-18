@@ -1,11 +1,16 @@
 {
   "name": "world-im",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "bin": {
     "world": "./src/cli.mjs"
   },
+  "exports": {
+    "./runtime": "./src/runtime.mjs",
+    "./protocol": "./src/protocol.mjs"
+  },
+  "files": ["src", "contract", "SCOPES.md", "ARCHITECTURE.md", "BINDINGS.md"],
   "engines": {
     "node": ">=24"
   },
