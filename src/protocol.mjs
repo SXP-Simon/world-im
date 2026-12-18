@@ -25,6 +25,8 @@ export const protocol = Object.freeze({
     'explain',
     'interaction.guard',
     'delivery.checked',
+    'setup.guide',
+    'diagnostics',
   ]),
 })
 

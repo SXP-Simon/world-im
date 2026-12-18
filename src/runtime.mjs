@@ -10,6 +10,7 @@ export { negotiate, protocol } from './protocol.mjs'
 export {
   manifests,
   getManifest,
+  getSetupGuide,
   listManifests,
   validateManifest,
   declaredActions,
@@ -30,3 +31,10 @@ export {
   DELIVERY_STATES,
   DELIVERY_STATE_LABELS,
 } from './delivery-checked.mjs'
+export {
+  DIAGNOSTIC_STAGES,
+  STAGE_LABELS,
+  redactSecrets,
+  buildDiagnostic,
+  diagnoseBotSetup,
+} from './diagnostics.mjs'
