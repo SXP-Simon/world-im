@@ -1,4 +1,6 @@
-# World IM
+# World
+
+通过 `world` 浏览资源、监听事件和调用平台能力。当前版本首先提供消息接入。与 Penguin 一起使用时，请从 [IM Connector](https://github.com/Prism-Shadow/penguin-harness-im-connector/pull/1) 选择固定的联合版本。它会安装 World 运行时，源码仍在这里独立维护。现有仓库和包的名称不影响命令用法。
 
 [World 的定位与架构](ARCHITECTURE.md) · [给 Agent 接账号或为 Session 选位置](BINDINGS.md) · [Scope 与平台动作](SCOPES.md) · [Penguin 宿主管理](https://github.com/SXP-Simon/penguin-harness/blob/feat/world-receiver/plugins/world-receiver/HOST.md) · [QQ 双群实测](https://github.com/SXP-Simon/penguin-harness/blob/feat/world-receiver/plugins/world-receiver/AGENT-BENCH.md)
 

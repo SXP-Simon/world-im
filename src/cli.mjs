@@ -75,7 +75,7 @@ async function cli(argv) {
       'Task-only (opt in): world ls --current --event <id> · world call reply --current --live --event <id>',
     )
     console.log(
-      'World IM · check world status before use\nworld demo [--json]  ·  offline, no token required\nworld serve  ·  standalone simulation only, requires WORLD_TOKEN\nworld call reply --event <id> --dry-run\nworld call send <address> --dry-run',
+      'World · check world status before use\nworld demo [--json]  ·  offline, no token required\nworld serve  ·  standalone simulation only, requires WORLD_TOKEN\nworld call reply --event <id> --dry-run\nworld call send <address> --dry-run',
     )
     console.log(
       'world call <adapter.action> <scope> --live --scope-id <key> --event <id> --subscription <name> --consumer <name> --delivery <id> --value <choice>',
@@ -107,7 +107,7 @@ async function cli(argv) {
     else
       console.log(
         [
-          'World IM · 离线模拟，不连接真实账号',
+          'World · 离线模拟，不连接真实账号',
           '同 ID 私聊  ' + result.privateChat,
           '普通群消息  ' + result.ordinary,
           '群里点名    ' +
