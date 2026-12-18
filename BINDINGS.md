@@ -104,3 +104,9 @@ CLI 退出不影响常驻接收。平台令牌、连接和临时回执留在受�
 | [受限工具](https://github.com/SXP-Simon/penguin-harness/blob/feat/world-receiver/plugins/world-receiver/test/current-agent-smoke.mjs) | 真实模型申请当前操作、明确回复与自动回复抑制。未开放通用平台管理权限 |
 
 [命令与本地接收窗口](SCOPES.md) · [绑定配置和回退](https://github.com/SXP-Simon/penguin-harness/blob/feat/world-trigger/plugins/world-trigger/IM-HOOK.md) · [Receiver 与联合预览](https://github.com/SXP-Simon/penguin-harness/blob/feat/world-receiver/plugins/world-receiver/README.md)
+
+## QQ 身份挑战的传输边界
+
+`/pair <24 位小写十六进制码>` 与私聊 `/confirm <24 位小写十六进制码>` 为保留输入。QQ 端只接受直接发送的纯文本，群内还须点名。引用、附件、格式错误和群内确认不会回落到聊天。近期记录、监听、普通订阅都不接收这些命令。请勿将口令写进一般消息或图片。
+
+声明 `inbox.controls` 的运行时接受带租约和 `controls: true` 的订阅。只有该订阅的 `inbox.pending` 在普通事件之外给出 `control: { op, proof }`，正文为空。`proof` 是 `digest(['world.control.v1', op, code])`。该摘要仅用于比对，不证明身份。宿主仍须验证原始事件、当前绑定、发言人、挑战范围和有效期，执行一次性消费与本机授权。此能力不授予任何角色。旧订阅不会接到挑战。

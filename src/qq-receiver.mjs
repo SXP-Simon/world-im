@@ -164,8 +164,7 @@ export function qqReceiver(
         const row = source(event)
         if (!row) return
         const full = kind === 'group' && event.full === true
-        const mentioned =
-          kind === 'group' && (!full || event.mentioned === true)
+        const mentioned = kind === 'group' && (!full || event.mentioned === true)
         if (full && !access.receive(row) && !mentioned) return
         const { messageId, senderOpenid, content } = event
         for (const field of [event.openid, messageId, senderOpenid])
@@ -186,7 +185,24 @@ export function qqReceiver(
             : undefined
         const sender = digest([row.key, senderOpenid])
         const original =
-          event.original === true && (kind === 'private' || mentioned)
+          event.original === true &&
+          !event.media?.length &&
+          (kind === 'private' || mentioned)
+        // Reserved credential-bearing commands never become normal chat, even
+        // if malformed, quoted or sent to a bot with no compatible Worker.
+        let control
+        if (
+          typeof content === 'string' &&
+          /^\s*\/(?:pair|confirm)(?:\s|$)/i.test(content)
+        ) {
+          const cmd = /^\/(pair|confirm) ([a-f0-9]{24})$/.exec(content.trim())
+          if (!original || !cmd || (kind !== 'private' && cmd[1] === 'confirm'))
+            return
+          control = {
+            op: cmd[1],
+            proof: digest(['world.control.v1', cmd[1], cmd[2]]),
+          }
+        }
         return {
           row,
           full,
@@ -199,7 +215,8 @@ export function qqReceiver(
             canRotate: original && controllers.get(row.key).has(sender),
             mentioned,
             self: false,
-            text: content,
+            text: control ? '' : content,
+            ...(control ? { control } : {}),
             ...(media ? { media } : {}),
           },
         }

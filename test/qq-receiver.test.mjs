@@ -557,3 +557,65 @@ test('typed scopes, long opaque ids, interruption, retry, and purge at unbind', 
   host.state('idle')
   await assert.rejects(pull(dm), /no_access/)
 })
+
+test('QQ challenges never reach chat, observers, recent messages or raw pulls', async (t) => {
+  const { host, call } = await start(t, [
+    { ...channels[0], recent: 5 },
+    { ...channels[1], recent: 5 },
+  ])
+  host.state('ready')
+  const live = []
+  const stop = host.runtime.watch(spec, (e) => live.push(e))
+  t.after(stop)
+  const control = {
+    ...spec,
+    subscription: 'guard',
+    controls: true,
+    lease: 'worker',
+  }
+  const dm = {
+    ...control,
+    subscription: 'dm',
+    on: 'qq/private',
+    match: 'message',
+  }
+  await assert.rejects(
+    call('subscriptions.create', { ...spec, controls: true }),
+    /control_lease_required/,
+  )
+  for (const sub of [spec, control, dm]) await call('subscriptions.create', sub)
+  const code = 'a'.repeat(24)
+  const send = (messageId, content, extra = {}) =>
+    host.accept({ ...event, original: true, content, messageId, ...extra })
+  send('first', '/pair ' + code)
+  send('first', '/pair ' + code)
+  send('quoted', '/pair ' + code, { original: false })
+  send('media', '/pair ' + code, { media: ['image'] })
+  send('bad', '/PAIR ' + code)
+  send('group', '/confirm ' + code)
+  send('direct', '/confirm ' + code, { kind: 'c2c' })
+  assert.deepEqual(live, [])
+  assert.equal(await call('inbox.pull', spec), null)
+  for (const [op, sub] of [
+    ['pair', control],
+    ['confirm', dm],
+  ]) {
+    const list = await call('inbox.pending', sub)
+    assert.equal(list.length, 1)
+    assert.equal(list[0].event.text, '')
+    assert.equal(JSON.stringify(list).includes(code), false)
+    assert.deepEqual(list[0].control, {
+      op,
+      proof: digest(['world.control.v1', op, code]),
+    })
+    const pull = await call('inbox.pull', sub)
+    assert.equal(pull.control, undefined)
+    assert.equal(pull.event.text, '')
+    assert.deepEqual(
+      (await call('ls', { on: sub.on, messages: true })).messages,
+      [],
+    )
+  }
+  send('ok', '/pairing is ordinary chat')
+  assert.equal(live[0].text, '/pairing is ordinary chat')
+})

@@ -7,6 +7,7 @@ export const protocol = Object.freeze({
   features: Object.freeze([
     'scopes',
     'inbox.lease',
+    'inbox.controls',
     'origin.reply',
     'accounts.autoSession',
     'qq.receiver',

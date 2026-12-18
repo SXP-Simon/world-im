@@ -27,21 +27,26 @@ export class Inbox {
     match,
     checkpoint = false,
     lease,
+    controls = false,
   }) {
     this.sweep()
     if (lease !== undefined) id(lease)
+    requireThat(
+      controls === false || (controls === true && lease !== undefined),
+      'control_lease_required',
+    )
     requireThat(match === 'message' || match === 'mention', 'invalid_match')
     const spec = {
       subscription: id(subscription),
       consumer: id(consumer),
       key: channelKey(channel),
       match,
+      ...(controls ? { controls } : {}),
     }
     const old = this.#subscriptions.get(subscription)
     if (old)
       requireThat(
-        JSON.stringify(spec) === JSON.stringify(old.spec) &&
-          old.lease === lease,
+        JSON.stringify(spec) === JSON.stringify(old.spec) && old.lease === lease,
         'subscription_conflict',
       )
     else {
@@ -118,11 +123,15 @@ export class Inbox {
     if (event.self) return { status: 'self' }
     if (scope !== 'all' && !(scope === 'mention' && event.mentioned))
       return { status: 'outside_scope' }
-    admitted?.(event)
+    // Proofs are delivery metadata only. Never publish them to live taps,
+    // unleased queues, normal reads, or a recent-message cache.
+    const proof = raw.control
+    if (!proof) admitted?.(event)
     const targets = []
     for (const { spec, pending, emit } of this.#subscriptions.values()) {
       if (
         spec.key !== event.key ||
+        (proof && !spec.controls) ||
         (spec.match === 'mention' && !event.mentioned)
       )
         continue
@@ -133,6 +142,7 @@ export class Inbox {
         pending,
         emit,
         packet: { consumer, subscription, deliveryId, event },
+        proof,
       })
     }
     requireThat(this.#seen.size + targets.length <= 4096, 'capacity')
@@ -149,10 +159,15 @@ export class Inbox {
       this.#first.set(event.eventId, first)
     }
     if (!targets.length) return { status: 'no_new_delivery' }
-    for (const { pending, packet, emit } of targets) {
+    for (const { pending, packet, emit, proof } of targets) {
       this.#seen.set(packet.deliveryId, until)
       if (!emit)
-        pending.set(packet.deliveryId, { packet, until, cursor: first.cursor })
+        pending.set(packet.deliveryId, {
+          packet,
+          until,
+          cursor: first.cursor,
+          proof,
+        })
     }
     for (const { emit } of targets) if (emit) emit(structuredClone(event))
     return { status: 'queued', count: targets.length, eventId: event.eventId }
@@ -195,11 +210,17 @@ export class Inbox {
   // authenticated control input must not wait behind a running model call.
   pending(subscription, consumer) {
     const packets = []
-    for (const { packet, cursor } of this.#queue(
+    for (const { packet, cursor, proof } of this.#queue(
       subscription,
       consumer,
     ).values()) {
-      packets.push(structuredClone({ ...packet, cursor }))
+      packets.push(
+        structuredClone({
+          ...packet,
+          cursor,
+          ...(proof ? { control: proof } : {}),
+        }),
+      )
       if (packets.length === 16) break
     }
     return packets
