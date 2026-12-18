@@ -20,6 +20,11 @@ export const protocol = Object.freeze({
     'cli.adapter',
     'interactions',
     'message.chain',
+    'manifests',
+    'compatibility',
+    'explain',
+    'interaction.guard',
+    'delivery.checked',
   ]),
 })
 

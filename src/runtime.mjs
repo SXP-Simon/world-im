@@ -7,3 +7,26 @@ export { discordReceiver } from './discord-receiver.mjs'
 export { cliAdapter, larkCliAdapter } from './cli-adapter.mjs'
 export { hub } from './hub.mjs'
 export { negotiate, protocol } from './protocol.mjs'
+export {
+  manifests,
+  getManifest,
+  listManifests,
+  validateManifest,
+  declaredActions,
+  declaredMatchFilters,
+} from './manifests.mjs'
+export {
+  checkCompatibility,
+  PENGUIN_IM_CONSUMER,
+  PENGUIN_IM_RICH_CONSUMER,
+  BOARD_AUDIT_CONSUMER,
+  consumerPresets,
+} from './compatibility.mjs'
+export { explainRouting, SAMPLE_SCENARIOS } from './explain.mjs'
+export { InteractionGuard } from './interaction-guard.mjs'
+export {
+  sendChecked,
+  DeliveryTracker,
+  DELIVERY_STATES,
+  DELIVERY_STATE_LABELS,
+} from './delivery-checked.mjs'
