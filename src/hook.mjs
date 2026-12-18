@@ -1,7 +1,7 @@
 import { parseArgs } from 'node:util'
 import { id, requireThat } from './event.mjs'
 
-export const bindingHelp = [
+const commonHelp = [
   'world binding ls --accounts | --account <alias>  (list rules or preview eligible groups)',
   'world binding set <name> --scope <alias> --agent <id> --selection <hash> [--on mention] [--back origin|none] [--if-version <n>]',
   'world binding set <name> (--pause|--resume) <scope-id> --if-version <n>',
@@ -10,14 +10,17 @@ export const bindingHelp = [
   'world binding set <name> --session <id> --if-version <n>  (change only the session)',
   'world binding rm <name> --if-version <n>',
 ].join('\n')
+export const bindingHelp =
+  commonHelp + '\nworld binding health  (local administrator only)'
 export const hookHelp = [
-  bindingHelp.replaceAll('world binding ', 'world hook '),
+  commonHelp.replaceAll('world binding ', 'world hook '),
   'Compatibility helpers (create a session and update one binding):',
   'world hook rotate <name> --if-version <n>',
   'world hook rotate --current [--event <id>]',
 ].join('\n')
 
 const syntax = {
+  health: [],
   ls: [
     'scope',
     'session',
@@ -48,7 +51,7 @@ const syntax = {
   rotate: ['current', 'event', 'if-version'],
 }
 
-function version(raw) {
+export function version(raw) {
   if (raw === undefined) return
   requireThat(
     /^[1-9][0-9]*$/.test(raw) && Number.isSafeInteger(Number(raw)),
@@ -94,7 +97,10 @@ export function hookRequest([op, ...args]) {
       'unexpected_option',
     )
   const result = () => ({ request, json: !!v.json })
-  if (op === 'ls') {
+  if (op === 'health') {
+    requireThat(!positionals.length, 'invalid_arguments')
+    request.op = 'binding.health'
+  } else if (op === 'ls') {
     if (v.accounts || v.account !== undefined) {
       requireThat(!positionals.length, 'invalid_arguments')
       only(v.accounts ? 'accounts' : 'account')
@@ -202,6 +208,13 @@ export async function invokeHost(request, env = process.env) {
     'invalid_hook_host',
   )
   requireThat(token !== env.WORLD_TOKEN, 'separate_service_tokens')
+  const owner =
+    request.op.startsWith('identity.') || request.op === 'binding.health'
+  if (owner)
+    requireThat(
+      !env.WORLD_AGENT_PROFILE && !env.WORLD_AGENT_TOKEN,
+      'owner_only',
+    )
   let response
   try {
     // Older hosts silently ignore unknown fields. Fail before mutating a
@@ -213,11 +226,13 @@ export async function invokeHost(request, env = process.env) {
           request.on === 'none' ||
           request.back === 'scope' ||
           ['emit', 'split', 'markdown'].some((k) => Object.hasOwn(request, k))))
-    const path = request.op.startsWith('account.')
-      ? '/v3/hook'
-      : extended
-        ? '/v2/hook'
-        : '/v1/hook'
+    const path = owner
+      ? '/v4/hook'
+      : request.op.startsWith('account.')
+        ? '/v3/hook'
+        : extended
+          ? '/v2/hook'
+          : '/v1/hook'
     response = await fetch('http://127.0.0.1:' + port + path, {
       method: 'POST',
       headers: {
@@ -249,9 +264,10 @@ export async function hookCLI(args, group = 'hook') {
   // behind the existing compatibility and event-scoped tool entry point.
   if (group === 'binding')
     requireThat(
-      ['ls', 'set', 'rm'].includes(args[0]),
+      ['ls', 'set', 'rm', 'health'].includes(args[0]),
       'unknown_binding_operation',
     )
+  else requireThat(args[0] !== 'health', 'unknown_hook_operation')
   const { request, json } = hookRequest(args)
   console.log(JSON.stringify(await invokeHost(request), null, json ? 0 : 2))
 }

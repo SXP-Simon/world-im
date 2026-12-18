@@ -10,7 +10,7 @@
 | 会话 Session | 哪个 Agent 来处理，沿用哪段历史 | `penguin session create / ls` | Penguin |
 | 消息绑定 Binding | 哪里的消息交给谁，什么结果可以发到哪里 | `world binding ls / set / rm` | 由 Penguin 实现，World CLI 调用 |
 
-绑定是可查询、编辑、解除的关系。Hook 指内部执行机制，Trigger 表示触发任务的条件。`world hook` 是兼容入口，继续读写相同的记录。`world binding` 只提供三项绑定管理操作。
+绑定是可查询、编辑、解除的关系。Hook 指内部执行机制，Trigger 表示触发任务的条件。`world hook` 是兼容入口，继续读写相同的记录。`world binding` 提供三项绑定管理操作，另有供[本机管理员](IDENTITY.md)检查运行状态的 `world binding health`。
 
 ```mermaid
 flowchart LR
