@@ -1,6 +1,6 @@
 # QQ 绑定的本机授权
 
-在装有对应 Connector 的可信本机终端使用 `world identity`。管理员需要宿主提供的 `WORLD_HOOK_PORT` 和独立的 `WORLD_HOOK_TOKEN`。请把凭据留在本机，不要交给 Agent，也不要和 `WORLD_AGENT_PROFILE` 或 `WORLD_AGENT_TOKEN` 混用。身份管理与 `world binding health` 只请求本机 `/v4/hook`，旧宿主拒绝时不会降级。
+在装有对应 Connector 的可信本机终端使用 `world identity`。管理员需要宿主提供的 `WORLD_HOOK_PORT` 和独立的 `WORLD_HOOK_TOKEN`。请把凭据留在本机，不要交给 Agent，也不要和 `WORLD_AGENT_PROFILE` 或 `WORLD_AGENT_TOKEN` 混用。身份管理、`world artifact` 与 `world binding health` 只请求本机 `/v4/hook`，旧宿主拒绝时不会降级。
 
 ## 选择角色和范围
 
@@ -29,3 +29,15 @@
 4. 用 `world identity ls` 查看生效授权。撤权用 `world identity revoke <授权ID>`，其中授权 ID 取自生效列表，和挑战 ID 不同。
 
 配对码与待确认记录只在宿主内存中有效。宿主重启、超时或相关绑定版本改变后，请重新核对范围并发起新挑战。生效授权绑定到当前项目、Agent、工作区、来源和具体绑定。重开会话会保留角色，删除重建同名绑定不会继承。重新配对后的授权 ID 会改变。勿将短码、个人标识或完整终端回显写入验收记录。
+
+## 请管理员批准本次群内文件发送
+
+群成员需要当前群的 `reporter` 角色。请先联系本机管理员，约好要发送的文件，再在该群直接点名机器人并发送“请把已批准的文件发到本群”。请勿在聊天中提供本机路径、引用消息或附带媒体。**管理员须在这次任务的 45 秒有效期内批准文件。**
+
+管理员在可信终端运行 `world artifact ls`，只会看到正在等待批准的任务。逐项核对事件摘要 `event`、绑定名 `name`、版本 `version`、发送者摘要 `sender` 和剩余毫秒数 `remainingMs`。核实文件内容适合该群所有成员查看后，使用同一行的四个标识提交本机选择的文件。
+
+```sh
+world artifact approve --event <事件摘要> --binding <绑定名> --if-version <版本> --sender <发送者摘要> --file "<本机文件绝对路径>"
+```
+
+命令只向本机宿主提交路径，不读取文件，也不会在结果或错误中回显路径。路径可能保存在终端历史中，请勿分享命令记录。宿主复核任务和权限后才读取文件。`approved: true` 表示本次登记成功，实际送达请在目标群确认。若批准前任务已过期，请让本人从原群重新发起请求。若上传后结果不明，请先核对群内记录，避免重复发送。

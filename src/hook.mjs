@@ -209,10 +209,13 @@ export async function invokeHost(request, env = process.env) {
   )
   requireThat(token !== env.WORLD_TOKEN, 'separate_service_tokens')
   const owner =
-    request.op.startsWith('identity.') || request.op === 'binding.health'
+    request.op.startsWith('identity.') ||
+    request.op.startsWith('artifact.') ||
+    request.op === 'binding.health'
   if (owner)
     requireThat(
-      !env.WORLD_AGENT_PROFILE && !env.WORLD_AGENT_TOKEN,
+      env.WORLD_AGENT_PROFILE === undefined &&
+        env.WORLD_AGENT_TOKEN === undefined,
       'owner_only',
     )
   let response

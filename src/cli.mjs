@@ -9,6 +9,7 @@ import { server } from './server.mjs'
 import { digest, id, requireThat } from './event.mjs'
 import { hookCLI, bindingHelp } from './hook.mjs'
 import { identityCLI, identityHelp } from './identity.mjs'
+import { artifactCLI, artifactHelp } from './artifact.mjs'
 import { currentCLI } from './current.mjs'
 import { wantsMessages } from './recent.mjs'
 import { mediaInput } from './media-input.mjs'
@@ -51,13 +52,16 @@ const words = (s) => s.split(' ').filter(Boolean)
 const { WORLD_TOKEN: token, WORLD_PORT: portText = '17473' } = process.env
 const port = Number(portText)
 async function cli(argv) {
+  if (argv[0] === 'artifact') return artifactCLI(argv.slice(1))
   if (argv[0] === 'identity') return identityCLI(argv.slice(1))
   if (argv[0] === 'binding') return hookCLI(argv.slice(1), 'binding')
   if (argv[0] === 'hook') return hookCLI(argv.slice(1))
   if (argv.includes('--current')) return currentCLI(argv)
   if (!argv.length || argv[0] === '--help') {
-    console.log('World · ls / watch / call / binding / identity\n' + bindingHelp)
+    console.log('World · ls / watch / call / binding / identity / artifact')
+    console.log(bindingHelp)
     console.log(identityHelp)
+    console.log(artifactHelp)
     console.log(
       'world call send <scope> --live --scope-id <key> --request-id <id> [--image <path> | --voice <path> | --file <path>]',
     )
