@@ -1,15 +1,12 @@
 import { once } from 'node:events'
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {
-  protocol,
-  negotiate,
-  qqReceiver,
-  feishuReceiver,
-  hub,
-  server,
-} from 'world-im/runtime'
-import { protocol as contract } from 'world-im/protocol'
+import manifest from '../package.json' with { type: 'json' }
+
+const { protocol, negotiate, qqReceiver, feishuReceiver, hub, server } =
+  await import(manifest.name + '/runtime')
+const { protocol: contract } = await import(manifest.name + '/protocol')
+
 test('host package exports only the embedding surface and checks version and features', () => {
   assert.equal(protocol, contract)
   for (const fn of [qqReceiver, feishuReceiver, hub, server])
