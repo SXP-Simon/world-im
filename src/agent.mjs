@@ -70,7 +70,8 @@ if (profile === 'delegated') {
         type: 'array',
         minItems: 2,
         maxItems: 8,
-        uniqueItems: true,
+        // Some model backends reject the entire tool set on uniqueItems.
+        // currentInput and the host both enforce distinct binding names.
         items: { type: 'string', pattern: '^[A-Za-z0-9_-]{1,128}$' },
       },
     },

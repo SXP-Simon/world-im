@@ -97,6 +97,21 @@ async function agent(port, calls, profile = 'delegated') {
   return { tools: list.result.tools, results }
 }
 
+test('full provider tool declarations omit uniqueItems but duplicate targets never reach the host', async (t) => {
+  const { port, calls } = await host(t)
+  const { tools, results } = await agent(port, [
+    ['propose_bindings', { mode: 'share', names: ['a', 'a'] }],
+  ])
+  assert.equal(tools.length, 7)
+  assert.doesNotMatch(JSON.stringify(tools), /"uniqueItems":/)
+  const proposal = tools.find((t) => t.name === 'propose_bindings')
+  const selection = proposal.inputSchema.properties.names
+  assert.equal(selection.minItems, 2)
+  assert.equal(selection.maxItems, 8)
+  assert.equal(results[0].error.code, -32602)
+  assert.deepEqual(calls, [])
+})
+
 test('delegated tools relay only task fields and return narrow receipts', async (t) => {
   const binding = { name: names[0], scope: 'qq1/g1', version: 2 }
   const artifact = { artifactId, name: '报告.txt', size: 43 }
