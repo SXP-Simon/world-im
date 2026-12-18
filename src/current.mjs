@@ -11,6 +11,13 @@ const identifier = (s) =>
   typeof s === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(s)
 const artifact = (s) => identifier(s) && s.length >= 24
 
+// The host may wait up to 25 seconds for an operator-approved file.
+export function currentTimeout(name) {
+  return name === 'list_bindings'
+    ? { fetchMs: 30000, childMs: 35000 }
+    : { fetchMs: 20000, childMs: 32000 }
+}
+
 // Shared by stdio and the CLI. Event always travels separately and may
 // never be supplied or overridden in the JSON piped to a command.
 export function currentInput(name, fields) {
@@ -191,7 +198,7 @@ export async function currentCLI(argv) {
       'content-type': 'application/json',
     },
     body: JSON.stringify(body),
-    signal: AbortSignal.timeout(20000),
+    signal: AbortSignal.timeout(currentTimeout(name).fetchMs),
     redirect: 'error',
   })
   requireThat(r.ok, 'current_denied')

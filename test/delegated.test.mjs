@@ -4,6 +4,7 @@ import { once } from 'node:events'
 import { createServer } from 'node:http'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
+import { currentTimeout } from '../src/current.mjs'
 
 const event = 'f'.repeat(64)
 const token = 'q'.repeat(44)
@@ -17,6 +18,24 @@ const operations = [
   ['create_report', { text }],
   ['send_artifact', { artifactId }],
 ]
+
+test('only delegated listing can wait out the 25s file approval window', () => {
+  assert.deepEqual(currentTimeout('list_bindings'), {
+    fetchMs: 30000,
+    childMs: 35000,
+  })
+  for (const name of [
+    'rotate_current',
+    'inspect_current',
+    'reply_current',
+    'reply',
+    'propose_bindings',
+    'create_report',
+    'send_artifact',
+  ]) {
+    assert.deepEqual(currentTimeout(name), { fetchMs: 20000, childMs: 32000 })
+  }
+})
 
 async function host(t, receipt) {
   const calls = []

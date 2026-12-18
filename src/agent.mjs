@@ -5,7 +5,7 @@ import { execFile } from 'node:child_process'
 import { createInterface } from 'node:readline'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
-import { currentInput } from './current.mjs'
+import { currentInput, currentTimeout } from './current.mjs'
 
 const cli = fileURLToPath(new URL('./cli.mjs', import.meta.url))
 const tool = {
@@ -112,7 +112,7 @@ async function run(name, event, fields) {
     {
       windowsHide: true,
       shell: false,
-      timeout: 32000,
+      timeout: currentTimeout(name).childMs,
       maxBuffer: name === 'list_bindings' ? 65536 : 4096,
       env: {
         SystemRoot: process.env.SystemRoot,
