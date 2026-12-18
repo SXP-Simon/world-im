@@ -27,6 +27,8 @@ export const protocol = Object.freeze({
     'delivery.checked',
     'setup.guide',
     'diagnostics',
+    'capability.catalog',
+    'prompt.examples',
   ]),
 })
 

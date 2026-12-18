@@ -11,6 +11,8 @@ export {
   manifests,
   getManifest,
   getSetupGuide,
+  getCapabilityCatalog,
+  getPromptExamples,
   listManifests,
   validateManifest,
   declaredActions,

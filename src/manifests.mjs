@@ -9,6 +9,14 @@ const RESOURCE_KINDS = Object.freeze([
   'board',
 ])
 const EVENT_TYPES = Object.freeze(['message.created', 'interaction.created'])
+const CAPABILITY_CATEGORIES = Object.freeze(['core', 'optional', 'platform'])
+const PROMPT_EXAMPLE_CATEGORIES = Object.freeze([
+  'history',
+  'reopen',
+  'share',
+  'capabilities',
+  'send',
+])
 
 function deepFreeze(value) {
   if (!value || typeof value !== 'object') return value
@@ -117,6 +125,120 @@ export const manifests = deepFreeze({
         '支持读取群友发来的图片、语音等附件消息',
         '默认安全白名单：未绑定的新群只自动发现、不自动回复',
       ],
+      capabilityCatalog: [
+        {
+          key: 'receive',
+          label: '接收群聊 @ 与私聊消息',
+          category: 'core',
+          description:
+            '实时接收 QQ 群里 @ 机器人的消息和 1 对 1 私聊发言，新群会自动发现并默认保持安静。',
+        },
+        {
+          key: 'reply',
+          label: '快捷回复原消息',
+          category: 'core',
+          description:
+            '在群友发言后的 60 秒有效窗口内直接回复对方，群聊需被 @ 提及并绑定到独占对话。',
+          unlockSteps: [
+            '在「我的机器人与群」里为这个 QQ 群绑定一个 AI 对话即可启用。',
+            '若机器人尚未上线，请先在 QQ 开放平台「沙箱配置」里加入测试群。',
+          ],
+        },
+        {
+          key: 'send',
+          label: '主动发送群聊/私聊消息',
+          category: 'optional',
+          description:
+            '不依赖某条触发消息，由 AI 主动向 QQ 群或私聊发送提醒、汇总或后续通知。',
+          unlockSteps: [
+            '先在 QQ 开放平台为机器人申请并开通主动消息权限。',
+            '再在对应群聊的「回复规则」中打开主动发送开关，系统会在发送前实时核验权限。',
+          ],
+        },
+        {
+          key: 'media.read',
+          label: '查看图片与语音等附件',
+          category: 'optional',
+          description:
+            '读取群友发来的图片、语音等媒体内容，需在事件待处理且 60 秒有效期内读取。',
+          unlockSteps: [
+            '在对应群聊或私聊的能力配置中开启附件读取权限。',
+            '让群友在 @ 机器人时一并发送图片或附件即可触发读取。',
+          ],
+        },
+        {
+          key: 'local_history',
+          label: '本机聊天记录存档',
+          category: 'optional',
+          description:
+            '把机器人收到的 QQ 群或私聊消息保存在你自己的电脑里，方便随时回看或让 AI 总结。',
+          unlockSteps: [
+            '在对应群聊的「本机记录」面板中打开保留历史开关即可开始本地存档。',
+          ],
+        },
+        {
+          key: 'qq.permissions',
+          label: '查询 QQ 平台权限状态',
+          category: 'platform',
+          description:
+            '实时检查机器人当前在 QQ 开放平台具备哪些消息和群能力，避免发消息时才报错。',
+          unlockSteps: [
+            '保持机器人处于在线就绪状态，配置好权限查询后系统会按需刷新最新状态。',
+          ],
+        },
+        {
+          key: 'qq.group.state',
+          label: '核验 QQ 群接收范围与主动开关',
+          category: 'platform',
+          description:
+            '查看当前 QQ 群的消息接收范围以及平台侧主动消息开关是否允许发言。',
+          unlockSteps: [
+            '把机器人拉入目标 QQ 群并触发一次网关推送或手动核验即可更新群状态。',
+          ],
+        },
+      ],
+      promptExamples: [
+        {
+          id: 'qq-history',
+          title: '查查 QQ 群刚才聊了什么',
+          subtitle: '快速总结本机保存的近期群聊讨论',
+          prompt:
+            '帮我查一下这个 QQ 群最近 20 条聊天记录，总结一下大家刚才讨论的重点和待办。',
+          category: 'history',
+        },
+        {
+          id: 'qq-reopen',
+          title: '给这个 QQ 群重开一个新对话',
+          subtitle: '清空旧话题负担，开启独立干净上下文',
+          prompt:
+            '帮我给当前这个 QQ 群重开一个独立的 AI 新对话，不要带入之前别的群的聊天记录。',
+          category: 'reopen',
+        },
+        {
+          id: 'qq-capabilities',
+          title: '看看机器人在这个群能做什么',
+          subtitle: '一键检查回复窗口、附件读取和主动消息权限',
+          prompt:
+            '帮我检查一下 QQ 机器人在当前这个群里现在能做什么、哪些权限还没开通，以及怎么开启。',
+          category: 'capabilities',
+        },
+        {
+          id: 'qq-share',
+          title: '申请把两个 QQ 群合并共享对话',
+          subtitle: '跨群共享前会触发本机审批，安全可控',
+          prompt:
+            '我想让当前这个 QQ 群和另一个项目群共享同一个 AI 对话记忆，请帮我发起跨群共享审批。',
+          category: 'share',
+        },
+        {
+          id: 'qq-send',
+          title: '确认能否主动给 QQ 群发通知',
+          subtitle: '发送前自动核验 QQ 主动消息权限与规则',
+          prompt:
+            '先帮我核验这个 QQ 群有没有开通主动发送权限，如果允许的话发一条「今晚 8 点开会同步进度」的提醒。',
+          category: 'send',
+        },
+      ],
     },
   },
   feishu: {
@@ -214,6 +336,111 @@ export const manifests = deepFreeze({
         '支持快捷回复、可选主动发消息及表情回应（Reaction）',
         '支持按话题单独开启历史记录查看与绑定独立 AI 对话',
       ],
+      capabilityCatalog: [
+        {
+          key: 'receive',
+          label: '接收飞书私聊、群聊与话题消息',
+          category: 'core',
+          description:
+            '通过飞书长连接实时接收私聊、群内 @ 消息以及独立话题串（Thread）中的讨论。',
+        },
+        {
+          key: 'reply',
+          label: '快捷回复群聊或话题消息',
+          category: 'core',
+          description:
+            '在群聊被 @ 或私聊触发后的 60 秒窗口内回复消息，单条事件最多连续回复 4 条。',
+          unlockSteps: [
+            '在飞书开放平台开启「接收消息」长连接事件并发布应用版本。',
+            '在「我的机器人与群」中把目标飞书群或话题绑定到 AI 对话即可启用。',
+          ],
+        },
+        {
+          key: 'send',
+          label: '在根群聊主动发送消息',
+          category: 'optional',
+          description:
+            '由 AI 主动向飞书根群聊发送日报、进展汇总或提醒（不支持向话题子路径直接主动群发）。',
+          unlockSteps: [
+            '在飞书开放平台「权限管理」中开通群组消息发送权限并发布版本。',
+            '在对应飞书根群聊的「回复规则」里显式开启主动发送权限。',
+          ],
+        },
+        {
+          key: 'history',
+          label: '拉取飞书话题上下文历史',
+          category: 'optional',
+          description:
+            '读取指定飞书话题串（Thread）内的历史发言，帮助 AI 了解前因后果再作答。',
+          unlockSteps: [
+            '在飞书开放平台开通获取群组历史消息权限并重新发布版本。',
+            '将目标话题作用域的接收模式设为接收全部消息（receive=all），并显式开启历史读取权限。',
+          ],
+        },
+        {
+          key: 'local_history',
+          label: '本机聊天记录存档',
+          category: 'optional',
+          description:
+            '把飞书群聊和话题收到的消息存在本机，方便离线回看或让 AI 按话题整理纪要。',
+          unlockSteps: [
+            '在对应飞书群或话题的「本机记录」中打开保留历史开关即可自动记录。',
+          ],
+        },
+        {
+          key: 'reaction.add',
+          label: '给飞书消息贴表情回应',
+          category: 'platform',
+          description:
+            '在收到消息的 60 秒回执有效期内，用飞书内置表情（如点赞、OK）轻量化回应大家。',
+          unlockSteps: [
+            '在飞书开放平台为应用开通消息表情回应（Reaction）相关权限并发布版本。',
+            '在群聊规则中启用允许使用的表情列表即可使用。',
+          ],
+        },
+      ],
+      promptExamples: [
+        {
+          id: 'feishu-history',
+          title: '总结飞书群或话题的近期讨论',
+          subtitle: '按话题梳理结论与负责人，不漏关键信息',
+          prompt:
+            '帮我看看这个飞书群最近 20 条消息，按话题整理成一份简洁的讨论纪要和待办清单。',
+          category: 'history',
+        },
+        {
+          id: 'feishu-reopen',
+          title: '给这个飞书话题开一个独立对话',
+          subtitle: '让不同话题串各自隔离，绝不聊串',
+          prompt:
+            '请把这个飞书群或当前话题拆成独立的 AI 新对话，确保和团队其他群聊完全隔离。',
+          category: 'reopen',
+        },
+        {
+          id: 'feishu-capabilities',
+          title: '检查飞书机器人的当前能力与权限',
+          subtitle: '查看主动发言、历史读取和表情回应是否就绪',
+          prompt:
+            '帮我查一下这个飞书群现在支持哪些操作，比如主动发消息、读话题历史和贴表情回应，没开的告诉我怎么开。',
+          category: 'capabilities',
+        },
+        {
+          id: 'feishu-share',
+          title: '申请让两个飞书群共享上下文',
+          subtitle: '通过本机审批后再联通项目群记忆',
+          prompt:
+            '我想把这个飞书研发群和产品群连接到同一个共享对话，请帮我发起跨群共享审批。',
+          category: 'share',
+        },
+        {
+          id: 'feishu-send',
+          title: '往飞书群发一条阶段同步消息',
+          subtitle: '先校验主动发送开关，再安全投递到根群聊',
+          prompt:
+            '先检查这个飞书根群聊有没有开启主动发消息，如果可用就发一条「今日版本已发布，有问题欢迎在群里反馈」。',
+          category: 'send',
+        },
+      ],
     },
   },
   telegram: {
@@ -300,6 +527,89 @@ export const manifests = deepFreeze({
         '支持私聊、普通群组以及论坛话题（Topic）独立隔离',
         '支持识别 @ 提及、引用回复以及图文混合消息',
         '只需一个 Bot Token 即可接入，上手最快',
+      ],
+      capabilityCatalog: [
+        {
+          key: 'receive',
+          label: '接收私聊、群组与论坛话题消息',
+          category: 'core',
+          description:
+            '接收 Telegram 私聊、群里 @ 提及或引用回复消息，并支持按论坛话题（Topic）自动分流。',
+        },
+        {
+          key: 'reply',
+          label: '快捷回复原消息',
+          category: 'core',
+          description:
+            '在私聊、群聊被 @ 或被引用回复后的 60 秒窗口内快速回信，支持图文混合内容。',
+          unlockSteps: [
+            '保存来自 @BotFather 的 Bot Token 后，在「我的机器人与群」中为目标会话绑定 AI 对话。',
+            '若希望机器人看到群里所有消息而不只是 @，可在 @BotFather 中执行 /setprivacy 选择 Disable。',
+          ],
+        },
+        {
+          key: 'send',
+          label: '主动发送消息到群组或话题',
+          category: 'optional',
+          description:
+            '无需等待新消息触发，由 AI 主动向指定私聊、群组或某个论坛话题推送通知。',
+          unlockSteps: [
+            '确认机器人已被拉入目标群组且拥有发言权限。',
+            '在对应私聊、群组或话题的「回复规则」中显式打开主动发送开关。',
+          ],
+        },
+        {
+          key: 'local_history',
+          label: '本机聊天记录存档',
+          category: 'optional',
+          description:
+            '在本机留存该 Telegram 群组或话题的聊天记录，方便随时检索和总结上下文。',
+          unlockSteps: [
+            '在对应群组或话题的「本机记录」开关中开启保留历史即可记录。',
+          ],
+        },
+      ],
+      promptExamples: [
+        {
+          id: 'tg-history',
+          title: '回顾 Telegram 群或话题刚才聊了啥',
+          subtitle: '快速提炼近期发言，省去往上翻几百条',
+          prompt:
+            '帮我读取这个 Telegram 群（或当前话题）最近的本机聊天记录，用 3 点总结大家的核心结论。',
+          category: 'history',
+        },
+        {
+          id: 'tg-reopen',
+          title: '为这个论坛话题重开独立对话',
+          subtitle: '把学习、写代码和闲聊话题彻底分开',
+          prompt:
+            '帮我把这个 Telegram 群或当前话题切到一个全新的独立 AI 对话里，不要混入其他话题记忆。',
+          category: 'reopen',
+        },
+        {
+          id: 'tg-capabilities',
+          title: '看看 Telegram 机器人在这里能做什么',
+          subtitle: '检查隐私模式、回复窗口和主动推送权限',
+          prompt:
+            '帮我查看当前 Telegram 会话开通了哪些能力、有没有开启主动发送，以及如果需要读全群消息该怎么改隐私模式。',
+          category: 'capabilities',
+        },
+        {
+          id: 'tg-share',
+          title: '申请合并两个 Telegram 群的记忆',
+          subtitle: '跨群共享前会弹出本机审批供你确认',
+          prompt:
+            '我想让这个 Telegram 群和另一个测试群共享 AI 上下文，请帮我发起一次跨群共享审批。',
+          category: 'share',
+        },
+        {
+          id: 'tg-send',
+          title: '检查并向 Telegram 话题推送提醒',
+          subtitle: '自动检查主动发送规则，避免误打扰',
+          prompt:
+            '确认一下当前 Telegram 话题有没有开启主动发送权限，如果允许的话发一条「周末聚餐时间定在周六下午 3 点」。',
+          category: 'send',
+        },
       ],
     },
   },
@@ -405,6 +715,121 @@ export const manifests = deepFreeze({
         '支持图片/附件图文消息、表情回应与按钮交互事件',
         '内置 3 秒交互确认保护与按频道隔离的回复规则',
       ],
+      capabilityCatalog: [
+        {
+          key: 'receive',
+          label: '接收频道、子帖消息与按钮交互',
+          category: 'core',
+          description:
+            '实时接收 Discord 私聊、文字频道与子帖（Thread）里的消息，以及卡片按钮点击事件。',
+        },
+        {
+          key: 'reply',
+          label: '回复频道消息与交互按钮',
+          category: 'core',
+          description:
+            '在群频道被 @ 提及或收到已启用的交互事件后，于 60 秒窗口内直接回复内容。',
+          unlockSteps: [
+            '在 Discord 开发者后台 Bot 页面打开 Message Content Intent 开关。',
+            '把机器人邀请进服务器并授予频道发言权限后，在「我的机器人与群」中绑定 AI 对话。',
+          ],
+        },
+        {
+          key: 'send',
+          label: '向频道或子帖主动发消息',
+          category: 'optional',
+          description:
+            '由 AI 主动向 Discord 频道或子帖发送更新（受平台单条 2000 字限制，长文本建议开启自动分段）。',
+          unlockSteps: [
+            '确认机器人在目标文字频道拥有「查看频道」和「发送消息」权限。',
+            '在对应频道的「回复规则」中显式开启主动发送开关。',
+          ],
+        },
+        {
+          key: 'history',
+          label: '读取 Discord 频道历史消息',
+          category: 'optional',
+          description:
+            '拉取当前频道或子帖的上下文记录，便于 AI 结合前文回答问题或做总结。',
+          unlockSteps: [
+            '在 Discord 服务器中为机器人授予「读取消息历史（Read Message History）」权限。',
+            '在对应频道作用域将接收模式设为全部消息（receive=all）并开启历史读取权限。',
+          ],
+        },
+        {
+          key: 'local_history',
+          label: '本机聊天记录存档',
+          category: 'optional',
+          description:
+            '把收到的 Discord 频道和子帖消息保存在本机，方便随时复盘和排查问题。',
+          unlockSteps: [
+            '在对应频道的「本机记录」里打开保留历史开关即可开始本地存档。',
+          ],
+        },
+        {
+          key: 'reaction.add',
+          label: '给 Discord 消息添加表情回应',
+          category: 'platform',
+          description:
+            '在 60 秒事件回执有效期内，用指定表情快速回应频道消息，确认已收到或点赞。',
+          unlockSteps: [
+            '确保机器人在目标频道拥有「添加反应（Add Reactions）」权限。',
+            '在频道能力配置中勾选允许使用的表情列表即可生效。',
+          ],
+        },
+        {
+          key: 'discord.defer',
+          label: '按钮交互 3 秒快速延迟确认',
+          category: 'platform',
+          description:
+            '当用户点击卡片按钮且 AI 需要较长时间思考时，在 3 秒内先向 Discord 回传“正在处理”确认，防止交互超时。',
+          unlockSteps: [
+            '为频道启用卡片交互事件（interaction.created）并保持机器人在线即可自动触发保护。',
+          ],
+        },
+      ],
+      promptExamples: [
+        {
+          id: 'dc-history',
+          title: '梳理 Discord 频道最近的讨论',
+          subtitle: '汇总技术频道或子帖里的关键问答',
+          prompt:
+            '帮我查一下这个 Discord 频道最近 20 条记录，整理出大家提到的主要问题和目前结论。',
+          category: 'history',
+        },
+        {
+          id: 'dc-reopen',
+          title: '为当前 Discord 子帖开新对话',
+          subtitle: '按项目子帖隔离记忆，互不干扰',
+          prompt:
+            '请给当前这个 Discord 频道或子帖拆出一个全新的独立对话，不要混用其他频道的上下文。',
+          category: 'reopen',
+        },
+        {
+          id: 'dc-capabilities',
+          title: '查看频道已开通的 Discord 能力',
+          subtitle: '核对历史读取、表情回应和 3 秒交互保护',
+          prompt:
+            '帮我检查一下机器人在这个 Discord 频道能做哪些操作、哪些还没开通，以及 2000 字分段和交互确认是否正常。',
+          category: 'capabilities',
+        },
+        {
+          id: 'dc-share',
+          title: '申请把两个 Discord 频道连在一起',
+          subtitle: '通过本机审批后共享同一份 AI 记忆',
+          prompt:
+            '我想让当前 Discord 频道和另一个开发子帖共享上下文，请帮我发起跨群共享审批。',
+          category: 'share',
+        },
+        {
+          id: 'dc-send',
+          title: '往 Discord 频道发一条构建播报',
+          subtitle: '先核验主动发送权限，超长内容自动分段',
+          prompt:
+            '先确认这个 Discord 频道有没有打开主动发消息权限，如果允许的话发一条「v2.4 构建已完成，欢迎来测」。',
+          category: 'send',
+        },
+      ],
     },
   },
   'lark-cli': {
@@ -498,6 +923,109 @@ export const manifests = deepFreeze({
         '支持 dry-run 模拟试跑与写操作确认护栏',
         '支持话题历史读取与表情回应（Reaction）',
       ],
+      capabilityCatalog: [
+        {
+          key: 'receive',
+          label: '接收飞书消息与卡片按钮事件',
+          category: 'core',
+          description:
+            '通过本机 lark-cli 命令行流式监听飞书私聊、群聊、话题串以及卡片交互点击事件。',
+        },
+        {
+          key: 'reply',
+          label: '经安全护栏回复飞书消息',
+          category: 'core',
+          description:
+            '通过 lark-cli 子进程回复群聊或话题消息；若开启写前确认（confirmWrite），会在发出前先请你核对。',
+          unlockSteps: [
+            '先在本机安装并登录 lark-cli，确认终端能正常运行 lark-cli --version。',
+            '在「我的机器人与群」中绑定 AI 对话，并按需决定是否开启写前确认护栏。',
+          ],
+        },
+        {
+          key: 'send',
+          label: '带试跑与确认护栏的主动发送',
+          category: 'optional',
+          description:
+            '由 AI 主动通过 lark-cli 发送飞书消息，支持 dry-run 模拟试跑与人工确认双保险。',
+          unlockSteps: [
+            '在对应群聊规则中显式开启主动发送权限。',
+            '如需正式发消息，请关闭 dry-run 试跑模式并在提示时批准写操作。',
+          ],
+        },
+        {
+          key: 'history',
+          label: '读取飞书群聊与话题历史',
+          category: 'optional',
+          description:
+            '借助 lark-cli 拉取话题或群聊历史记录，便于 AI 快速还原上下文。',
+          unlockSteps: [
+            '确认飞书应用已开通历史消息读取权限，并在对应作用域设置 receive=all 且开启历史权限。',
+          ],
+        },
+        {
+          key: 'local_history',
+          label: '本机聊天记录存档',
+          category: 'optional',
+          description:
+            '把命令行监听到的飞书消息安全保存在本地，方便审计回溯或生成日报。',
+          unlockSteps: [
+            '在对应群聊的「本机记录」面板中打开保留历史开关即可本地留档。',
+          ],
+        },
+        {
+          key: 'reaction.add',
+          label: '通过命令行贴飞书表情回应',
+          category: 'platform',
+          description:
+            '在 60 秒事件回执窗口内，为飞书消息贴上预设清单里的表情以示确认。',
+          unlockSteps: [
+            '确保飞书应用已开通表情回应权限，并在作用域规则中配置允许的表情列表。',
+          ],
+        },
+      ],
+      promptExamples: [
+        {
+          id: 'lark-cli-history',
+          title: '汇总飞书群最近的讨论与卡片反馈',
+          subtitle: '从本机存档或话题历史快速整理纪要',
+          prompt:
+            '帮我读取这个飞书群最近 20 条消息，整理出今天的讨论要点和还没解决的事项。',
+          category: 'history',
+        },
+        {
+          id: 'lark-cli-reopen',
+          title: '给当前飞书群重开独立会话',
+          subtitle: '隔离旧任务上下文，重新开始一轮协作',
+          prompt:
+            '帮我给当前这个 lark-cli 连接的飞书群拆出一个独立的 AI 新对话，不和别的群混在一起。',
+          category: 'reopen',
+        },
+        {
+          id: 'lark-cli-capabilities',
+          title: '检查 lark-cli 的能力与写确认护栏',
+          subtitle: '确认当前是否处于试跑模式及已开通动作',
+          prompt:
+            '帮我检查一下当前飞书命令行通道开通了哪些能力、写前确认（confirmWrite）和试跑护栏是什么状态。',
+          category: 'capabilities',
+        },
+        {
+          id: 'lark-cli-share',
+          title: '申请让两个飞书群共享上下文',
+          subtitle: '先走本机审批流程，安全可控不误连',
+          prompt:
+            '我想把这个飞书群和另一个运维群合并共享同一个 AI 对话记忆，请帮我发起跨群共享审批。',
+          category: 'share',
+        },
+        {
+          id: 'lark-cli-send',
+          title: '先试跑确认，再向飞书群发公告',
+          subtitle: '配合 dry-run 和写前确认，发错概率为零',
+          prompt:
+            '帮我检查主动发送和写确认护栏状态，确认无误后准备向这个飞书群发送「今晚 22 点开始例行维护」。',
+          category: 'send',
+        },
+      ],
     },
   },
   board: {
@@ -586,6 +1114,59 @@ export const manifests = deepFreeze({
         '严格只读模式：零写权限，绝不会误改或误发消息',
         '适合配合 AI 做项目进度巡检与每日汇总',
       ],
+      capabilityCatalog: [
+        {
+          key: 'receive',
+          label: '只读观察看板列、卡片与评论动态',
+          category: 'core',
+          description:
+            '持续监听协作看板下的列（Column）、卡片（Card）与讨论串变化，严格只读绝不回写修改。',
+        },
+        {
+          key: 'local_history',
+          label: '本机看板动态存档',
+          category: 'optional',
+          description:
+            '把捕捉到的看板卡片流转与讨论记录保存在本机，方便 AI 随时做进度复盘和每日汇总。',
+          unlockSteps: [
+            '在对应看板的「本机记录」里打开保留历史开关，即可在本机留存动态记录。',
+          ],
+        },
+      ],
+      promptExamples: [
+        {
+          id: 'board-history',
+          title: '汇总看板最近的卡片流转进度',
+          subtitle: '只读巡检任务变化，快速生成今日日报',
+          prompt:
+            '帮我查一下这个只读看板最近 20 条卡片和评论动态，按「进行中 / 已完成 / 卡点」整理一份进度日报。',
+          category: 'history',
+        },
+        {
+          id: 'board-capabilities',
+          title: '确认看板的只读安全护栏状态',
+          subtitle: '核实零写权限，确保 AI 绝不会误改卡片',
+          prompt:
+            '帮我检查一下当前协作看板支持哪些能力，确认一下回复和主动写入是不是已经彻底关闭。',
+          category: 'capabilities',
+        },
+        {
+          id: 'board-reopen',
+          title: '为新一轮迭代重开看板巡检对话',
+          subtitle: '按 Sprint 独立统计进度，避免混入上期任务',
+          prompt:
+            '新迭代开始了，请帮我为这个只读看板重新开启一个独立的汇总巡检对话。',
+          category: 'reopen',
+        },
+        {
+          id: 'board-share',
+          title: '把多个看板联动到同一只读审计对话',
+          subtitle: '仅在需要跨看板汇总时发起本机共享审批',
+          prompt:
+            '如果我想把这个看板和另一个里程碑看板放到同一个只读审计对话里汇总，请帮我发起共享审批。',
+          category: 'share',
+        },
+      ],
     },
   },
 })
@@ -606,7 +1187,7 @@ function isNonEmptyString(value) {
   return typeof value === 'string' && value.trim().length > 0
 }
 
-function validateSetupGuide(guide) {
+function validateSetupGuide(guide, manifest) {
   requireThat(guide && typeof guide === 'object', 'invalid_manifest_setup_guide')
   requireThat(
     isNonEmptyString(guide.displayName),
@@ -695,6 +1276,65 @@ function validateSetupGuide(guide) {
       guide.capabilitiesSummary.every(isNonEmptyString),
     'invalid_manifest_setup_guide_capabilities',
   )
+  if (guide.capabilityCatalog !== undefined) {
+    requireThat(
+      Array.isArray(guide.capabilityCatalog) &&
+        guide.capabilityCatalog.length > 0,
+      'invalid_manifest_setup_guide_capability_catalog',
+    )
+    const documentedKeys = new Set()
+    for (const item of guide.capabilityCatalog) {
+      requireThat(
+        item &&
+          typeof item === 'object' &&
+          isNonEmptyString(item.key) &&
+          !documentedKeys.has(item.key) &&
+          isNonEmptyString(item.label) &&
+          CAPABILITY_CATEGORIES.includes(item.category) &&
+          isNonEmptyString(item.description) &&
+          (item.unlockSteps === undefined ||
+            (Array.isArray(item.unlockSteps) &&
+              item.unlockSteps.length > 0 &&
+              item.unlockSteps.every(isNonEmptyString))),
+        'invalid_manifest_setup_guide_capability_catalog_item',
+      )
+      documentedKeys.add(item.key)
+    }
+    if (manifest) {
+      const allDeclared = [
+        ...manifest.requiredActions,
+        ...manifest.optionalActions,
+        ...manifest.platformSpecificActions,
+      ]
+      for (const action of allDeclared) {
+        requireThat(
+          documentedKeys.has(action),
+          'missing_manifest_capability_catalog_action',
+        )
+      }
+    }
+  }
+  if (guide.promptExamples !== undefined) {
+    requireThat(
+      Array.isArray(guide.promptExamples) && guide.promptExamples.length > 0,
+      'invalid_manifest_setup_guide_prompt_examples',
+    )
+    const seenIds = new Set()
+    for (const item of guide.promptExamples) {
+      requireThat(
+        item &&
+          typeof item === 'object' &&
+          isNonEmptyString(item.id) &&
+          !seenIds.has(item.id) &&
+          isNonEmptyString(item.title) &&
+          isNonEmptyString(item.subtitle) &&
+          isNonEmptyString(item.prompt) &&
+          PROMPT_EXAMPLE_CATEGORIES.includes(item.category),
+        'invalid_manifest_setup_guide_prompt_example_item',
+      )
+      seenIds.add(item.id)
+    }
+  }
   return guide
 }
 
@@ -770,13 +1410,23 @@ export function validateManifest(manifest) {
     )
   }
   if (manifest.setupGuide !== undefined) {
-    validateSetupGuide(manifest.setupGuide)
+    validateSetupGuide(manifest.setupGuide, manifest)
   }
   return manifest
 }
 
 for (const builtIn of Object.values(manifests)) {
   requireThat(builtIn.setupGuide !== undefined, 'missing_builtin_setup_guide')
+  requireThat(
+    Array.isArray(builtIn.setupGuide.capabilityCatalog) &&
+      builtIn.setupGuide.capabilityCatalog.length > 0,
+    'missing_builtin_capability_catalog',
+  )
+  requireThat(
+    Array.isArray(builtIn.setupGuide.promptExamples) &&
+      builtIn.setupGuide.promptExamples.length >= 4,
+    'missing_builtin_prompt_examples',
+  )
   validateManifest(builtIn)
 }
 
@@ -790,6 +1440,14 @@ export function getManifest(platform, mode) {
 
 export function getSetupGuide(platform, mode) {
   return getManifest(platform, mode)?.setupGuide
+}
+
+export function getCapabilityCatalog(platform, mode) {
+  return getSetupGuide(platform, mode)?.capabilityCatalog
+}
+
+export function getPromptExamples(platform, mode) {
+  return getSetupGuide(platform, mode)?.promptExamples
 }
 
 export function listManifests() {

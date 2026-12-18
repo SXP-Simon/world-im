@@ -5,6 +5,9 @@ import {
   listManifests,
   validateManifest,
   getSetupGuide,
+  getCapabilityCatalog,
+  getPromptExamples,
+  declaredActions,
   protocol,
   negotiate,
   DIAGNOSTIC_STAGES,
@@ -151,17 +154,281 @@ test('validateManifest validates setupGuide strictly when present and stays back
       }),
     /invalid_manifest_setup_guide_troubleshooting_item/,
   )
+
+  // Backward compatibility: setupGuide without capabilityCatalog / promptExamples still passes
+  const {
+    capabilityCatalog: _catOmitted,
+    promptExamples: _exOmitted,
+    ...legacyGuide
+  } = manifests.qq.setupGuide
+  assert.equal(
+    validateManifest({ ...manifests.qq, setupGuide: legacyGuide }).platform,
+    'qq',
+  )
+
+  // Missing declared action in capabilityCatalog rejected
+  assert.throws(
+    () =>
+      validateManifest({
+        ...manifests.qq,
+        setupGuide: {
+          ...manifests.qq.setupGuide,
+          capabilityCatalog: manifests.qq.setupGuide.capabilityCatalog.filter(
+            (item) => item.key !== 'qq.group.state',
+          ),
+        },
+      }),
+    /missing_manifest_capability_catalog_action/,
+  )
+
+  // Missing optional action in capabilityCatalog rejected
+  assert.throws(
+    () =>
+      validateManifest({
+        ...manifests.feishu,
+        setupGuide: {
+          ...manifests.feishu.setupGuide,
+          capabilityCatalog: manifests.feishu.setupGuide.capabilityCatalog.filter(
+            (item) => item.key !== 'history',
+          ),
+        },
+      }),
+    /missing_manifest_capability_catalog_action/,
+  )
+
+  // Invalid capabilityCatalog category rejected
+  assert.throws(
+    () =>
+      validateManifest({
+        ...manifests.telegram,
+        setupGuide: {
+          ...manifests.telegram.setupGuide,
+          capabilityCatalog: [
+            ...manifests.telegram.setupGuide.capabilityCatalog.slice(0, -1),
+            {
+              key: 'local_history',
+              label: '本机记录',
+              category: 'invalid-cat',
+              description: '说明',
+            },
+          ],
+        },
+      }),
+    /invalid_manifest_setup_guide_capability_catalog_item/,
+  )
+
+  // Empty unlockSteps array rejected
+  assert.throws(
+    () =>
+      validateManifest({
+        ...manifests.board,
+        setupGuide: {
+          ...manifests.board.setupGuide,
+          capabilityCatalog: [
+            {
+              key: 'receive',
+              label: '观察看板',
+              category: 'core',
+              description: '只读观察',
+              unlockSteps: [],
+            },
+          ],
+        },
+      }),
+    /invalid_manifest_setup_guide_capability_catalog_item/,
+  )
+
+  // Duplicate capability key rejected
+  assert.throws(
+    () =>
+      validateManifest({
+        ...manifests.board,
+        setupGuide: {
+          ...manifests.board.setupGuide,
+          capabilityCatalog: [
+            manifests.board.setupGuide.capabilityCatalog[0],
+            manifests.board.setupGuide.capabilityCatalog[0],
+          ],
+        },
+      }),
+    /invalid_manifest_setup_guide_capability_catalog_item/,
+  )
+
+  // Invalid promptExamples category rejected
+  assert.throws(
+    () =>
+      validateManifest({
+        ...manifests.qq,
+        setupGuide: {
+          ...manifests.qq.setupGuide,
+          promptExamples: [
+            {
+              id: 'bad-1',
+              title: '标题',
+              subtitle: '副标题',
+              prompt: '提示词',
+              category: 'unknown-category',
+            },
+          ],
+        },
+      }),
+    /invalid_manifest_setup_guide_prompt_example_item/,
+  )
+
+  // Duplicate promptExamples id rejected
+  assert.throws(
+    () =>
+      validateManifest({
+        ...manifests.qq,
+        setupGuide: {
+          ...manifests.qq.setupGuide,
+          promptExamples: [
+            manifests.qq.setupGuide.promptExamples[0],
+            manifests.qq.setupGuide.promptExamples[0],
+          ],
+        },
+      }),
+    /invalid_manifest_setup_guide_prompt_example_item/,
+  )
 })
 
-test('protocol preserves major=1, reaches 22 features, and advertises setup.guide and diagnostics', () => {
+test('all 6 manifests expose complete capabilityCatalog covering 100% of declared actions and valid promptExamples', () => {
+  const VALID_CAP_CATEGORIES = new Set(['core', 'optional', 'platform'])
+  const VALID_PROMPT_CATEGORIES = new Set([
+    'history',
+    'reopen',
+    'share',
+    'capabilities',
+    'send',
+  ])
+
+  const all = listManifests()
+  assert.equal(all.length, 6)
+
+  for (const m of all) {
+    const catalog = getCapabilityCatalog(m.platform)
+    const examples = getPromptExamples(m.platform)
+
+    assert.equal(catalog, m.setupGuide.capabilityCatalog)
+    assert.equal(examples, m.setupGuide.promptExamples)
+    assert.equal(Object.isFrozen(catalog), true)
+    assert.equal(Object.isFrozen(examples), true)
+
+    const catalogKeys = new Set()
+    for (const item of catalog) {
+      assert.equal(Object.isFrozen(item), true)
+      assert.ok(item.key.trim().length > 0)
+      assert.equal(catalogKeys.has(item.key), false, `${m.platform} duplicate key ${item.key}`)
+      catalogKeys.add(item.key)
+      assert.match(item.label, HAS_CHINESE, `${m.platform}.${item.key} label needs Chinese`)
+      assert.ok(
+        VALID_CAP_CATEGORIES.has(item.category),
+        `${m.platform}.${item.key} invalid category ${item.category}`,
+      )
+      assert.match(
+        item.description,
+        HAS_CHINESE,
+        `${m.platform}.${item.key} description needs Chinese`,
+      )
+      if (item.unlockSteps !== undefined) {
+        assert.ok(Array.isArray(item.unlockSteps) && item.unlockSteps.length > 0)
+        for (const step of item.unlockSteps) {
+          assert.match(step, HAS_CHINESE)
+        }
+      }
+    }
+
+    // Complete picture: receive + local_history + 100% of declared actions
+    assert.ok(catalogKeys.has('receive'), `${m.platform} missing receive in capabilityCatalog`)
+    assert.ok(
+      catalogKeys.has('local_history'),
+      `${m.platform} missing local_history in capabilityCatalog`,
+    )
+    for (const action of declaredActions(m)) {
+      assert.ok(
+        catalogKeys.has(action),
+        `${m.platform} missing declared action ${action} in capabilityCatalog`,
+      )
+      const entry = catalog.find((item) => item.key === action)
+      assert.ok(
+        Array.isArray(entry.unlockSteps) && entry.unlockSteps.length > 0,
+        `${m.platform}.${action} should provide concrete unlockSteps`,
+      )
+    }
+
+    // 4-5 promptExamples with valid categories and plain-Chinese copy
+    assert.ok(
+      examples.length >= 4 && examples.length <= 5,
+      `${m.platform} should have 4-5 promptExamples, got ${examples.length}`,
+    )
+    const seenIds = new Set()
+    for (const ex of examples) {
+      assert.equal(Object.isFrozen(ex), true)
+      assert.ok(ex.id.trim().length > 0)
+      assert.equal(seenIds.has(ex.id), false, `${m.platform} duplicate example id ${ex.id}`)
+      seenIds.add(ex.id)
+      assert.match(ex.title, HAS_CHINESE)
+      assert.match(ex.subtitle, HAS_CHINESE)
+      assert.match(ex.prompt, HAS_CHINESE)
+      assert.ok(
+        VALID_PROMPT_CATEGORIES.has(ex.category),
+        `${m.platform}.${ex.id} invalid category ${ex.category}`,
+      )
+    }
+  }
+
+  // Board stays strictly read-only in its prompt examples (no send prompts)
+  assert.equal(
+    getPromptExamples('board').some((ex) => ex.category === 'send'),
+    false,
+  )
+
+  // Aliases and mode resolution for getCapabilityCatalog & getPromptExamples
+  assert.equal(getCapabilityCatalog('QQ'), manifests.qq.setupGuide.capabilityCatalog)
+  assert.equal(getCapabilityCatalog('lark'), manifests['lark-cli'].setupGuide.capabilityCatalog)
+  assert.equal(
+    getCapabilityCatalog('feishu', 'cli:lark'),
+    manifests['lark-cli'].setupGuide.capabilityCatalog,
+  )
+  assert.equal(
+    getCapabilityCatalog('board-readonly'),
+    manifests.board.setupGuide.capabilityCatalog,
+  )
+  assert.equal(getCapabilityCatalog('boardcli'), manifests.board.setupGuide.capabilityCatalog)
+  assert.equal(getCapabilityCatalog('unknown-platform'), undefined)
+
+  assert.equal(getPromptExamples('QQ'), manifests.qq.setupGuide.promptExamples)
+  assert.equal(getPromptExamples('lark'), manifests['lark-cli'].setupGuide.promptExamples)
+  assert.equal(
+    getPromptExamples('feishu', 'cli:lark'),
+    manifests['lark-cli'].setupGuide.promptExamples,
+  )
+  assert.equal(
+    getPromptExamples('board-readonly'),
+    manifests.board.setupGuide.promptExamples,
+  )
+  assert.equal(getPromptExamples('boardcli'), manifests.board.setupGuide.promptExamples)
+  assert.equal(getPromptExamples('unknown-platform'), undefined)
+})
+
+test('protocol preserves major=1, reaches 24 features, and advertises capability.catalog and prompt.examples', () => {
   assert.equal(protocol.major, 1)
-  assert.equal(protocol.features.length, 22)
+  assert.equal(protocol.features.length, 24)
   assert.ok(protocol.features.includes('setup.guide'))
   assert.ok(protocol.features.includes('diagnostics'))
+  assert.ok(protocol.features.includes('capability.catalog'))
+  assert.ok(protocol.features.includes('prompt.examples'))
   assert.equal(
     negotiate({
       major: 1,
-      required: ['manifests', 'delivery.checked', 'setup.guide', 'diagnostics'],
+      required: [
+        'manifests',
+        'delivery.checked',
+        'setup.guide',
+        'diagnostics',
+        'capability.catalog',
+        'prompt.examples',
+      ],
     }),
     protocol,
   )
