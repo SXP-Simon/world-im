@@ -1,5 +1,8 @@
 import { parseArgs } from 'node:util'
 import { id, requireThat } from './event.mjs'
+import { explainRouting, SAMPLE_SCENARIOS } from './explain.mjs'
+import { getManifest } from './manifests.mjs'
+import { consumerPresets } from './compatibility.mjs'
 
 const commonHelp = [
   'world binding ls --accounts | --account <alias>  (list rules or preview eligible groups)',
@@ -10,8 +13,11 @@ const commonHelp = [
   'world binding set <name> --session <id> --if-version <n>  (change only the session)',
   'world binding rm <name> --if-version <n>',
 ].join('\n')
-export const bindingHelp =
-  commonHelp + '\nworld binding health  (local administrator only)'
+export const bindingHelp = [
+  commonHelp,
+  'world binding explain [--sample group-message|mention|rich-parts|interaction|board] [--platform <name>] [--consumer penguin-im|penguin-im-rich|board-audit] [--json]  (side-effect-free dry-run)',
+  'world binding health  (local administrator only)',
+].join('\n')
 export const hookHelp = [
   commonHelp.replaceAll('world binding ', 'world hook '),
   'Compatibility helpers (create a session and update one binding):',
@@ -258,16 +264,106 @@ export async function invokeHost(request, env = process.env) {
   return body.result
 }
 
+async function readStdinText(stdin = process.stdin) {
+  if (stdin.isTTY) return ''
+  const chunks = []
+  let size = 0
+  for await (const chunk of stdin) {
+    size += chunk.length
+    requireThat(size <= 65536, 'payload_too_large')
+    chunks.push(chunk)
+  }
+  return Buffer.concat(chunks).toString('utf8').replace(/^\uFEFF/, '').trim()
+}
+
+function formatExplainHuman(result) {
+  const { eventSummary: ev, matches, actions } = result
+  const lines = [
+    `World 路由与能力预演（零副作用 · sideEffects=false）`,
+    `事件：${ev.type} v${ev.version} · 资源类型=${ev.kind}${ev.segments ? ' · 路径段=' + ev.segments.join('/') : ''}${ev.mentioned ? ' · @提及' : ''}${ev.hasParts ? ` · parts(${ev.partsCount})` : ''}`,
+    '--- 绑定匹配 ---',
+    ...(matches.length
+      ? matches.map(
+          (m) =>
+            `[${m.decision}] ${m.bindingName}${m.sessionId ? ` (${m.sessionId})` : ''}: ${m.reason}`,
+        )
+      : ['（无绑定规则）']),
+    '--- 本次可用动作 ---',
+    ...actions.map(
+      (a) =>
+        `[${a.available ? '可用' : '不可用'}] ${a.name}${a.ttlMs !== undefined ? ` (TTL ${a.ttlMs}ms)` : ''}: ${a.reason}`,
+    ),
+  ]
+  return lines.join('\n')
+}
+
+export async function bindingExplainCLI(args, stdin = process.stdin) {
+  const { positionals, values: v, tokens } = parseArgs({
+    args,
+    options: {
+      sample: { type: 'string' },
+      platform: { type: 'string' },
+      consumer: { type: 'string' },
+      json: { type: 'boolean' },
+    },
+    tokens: true,
+    allowPositionals: true,
+  })
+  const keys = tokens.filter((t) => t.kind === 'option').map((t) => t.name)
+  requireThat(new Set(keys).size === keys.length, 'duplicate_option')
+  requireThat(positionals.length === 0, 'invalid_arguments')
+
+  let payload
+  if (v.sample !== undefined) {
+    const sample = SAMPLE_SCENARIOS[v.sample]
+    requireThat(sample, 'unknown_sample')
+    payload = structuredClone(sample)
+  } else {
+    const rawText = await readStdinText(stdin)
+    requireThat(rawText.length > 0, 'explain_input_required')
+    const parsed = JSON.parse(rawText)
+    requireThat(parsed && typeof parsed === 'object', 'invalid_explain_input')
+    payload = parsed.event ? parsed : { event: parsed, bindings: [] }
+  }
+
+  if (v.platform !== undefined) {
+    const manifest = getManifest(v.platform)
+    requireThat(manifest, 'unknown_platform_manifest')
+    payload.platformManifest = manifest
+  } else if (typeof payload.platform === 'string' && !payload.platformManifest) {
+    const manifest = getManifest(payload.platform)
+    requireThat(manifest, 'unknown_platform_manifest')
+    payload.platformManifest = manifest
+  }
+
+  if (v.consumer !== undefined) {
+    const preset = consumerPresets[v.consumer]
+    requireThat(preset, 'unknown_consumer_preset')
+    payload.consumerManifest = preset
+  } else if (typeof payload.consumer === 'string' && !payload.consumerManifest) {
+    const preset = consumerPresets[payload.consumer]
+    if (preset) payload.consumerManifest = preset
+  }
+
+  const result = explainRouting(payload)
+  if (v.json) console.log(JSON.stringify(result))
+  else console.log(formatExplainHuman(result))
+  return result
+}
+
 export async function hookCLI(args, group = 'hook') {
   if (!args.length || (args.length === 1 && args[0] === '--help')) {
     console.log(group === 'binding' ? bindingHelp : hookHelp)
     return
   }
+  if (group === 'binding' && args[0] === 'explain') {
+    return bindingExplainCLI(args.slice(1))
+  }
   // Session creation belongs to the host. Keep the composite operation
   // behind the existing compatibility and event-scoped tool entry point.
   if (group === 'binding')
     requireThat(
-      ['ls', 'set', 'rm', 'health'].includes(args[0]),
+      ['ls', 'set', 'rm', 'health', 'explain'].includes(args[0]),
       'unknown_binding_operation',
     )
   else requireThat(args[0] !== 'health', 'unknown_hook_operation')
