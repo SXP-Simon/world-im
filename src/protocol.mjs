@@ -15,6 +15,11 @@ export const protocol = Object.freeze({
     'qq.media',
     'feishu.receiver',
     'hub',
+    'telegram.receiver',
+    'discord.receiver',
+    'cli.adapter',
+    'interactions',
+    'message.chain',
   ]),
 })
 

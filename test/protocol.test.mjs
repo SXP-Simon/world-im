@@ -3,18 +3,46 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import manifest from '../package.json' with { type: 'json' }
 
-const { protocol, negotiate, qqReceiver, feishuReceiver, hub, server } =
-  await import(manifest.name + '/runtime')
+const {
+  protocol,
+  negotiate,
+  qqReceiver,
+  feishuReceiver,
+  telegramReceiver,
+  discordReceiver,
+  cliAdapter,
+  larkCliAdapter,
+  hub,
+  server,
+} = await import(manifest.name + '/runtime')
 const { protocol: contract } = await import(manifest.name + '/protocol')
 
 test('host package exports only the embedding surface and checks version and features', () => {
   assert.equal(protocol, contract)
-  for (const fn of [qqReceiver, feishuReceiver, hub, server])
+  for (const fn of [
+    qqReceiver,
+    feishuReceiver,
+    telegramReceiver,
+    discordReceiver,
+    cliAdapter,
+    larkCliAdapter,
+    hub,
+    server,
+  ])
     assert.equal(typeof fn, 'function')
   assert.equal(
     negotiate({
       major: 1,
-      required: ['qq.receiver', 'qq.media', 'inbox.lease'],
+      required: [
+        'qq.receiver',
+        'qq.media',
+        'inbox.lease',
+        'telegram.receiver',
+        'discord.receiver',
+        'cli.adapter',
+        'interactions',
+        'message.chain',
+      ],
     }),
     protocol,
   )
