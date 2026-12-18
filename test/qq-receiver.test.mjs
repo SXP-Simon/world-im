@@ -560,8 +560,8 @@ test('typed scopes, long opaque ids, interruption, retry, and purge at unbind', 
 
 test('QQ challenges never reach chat, observers, recent messages or raw pulls', async (t) => {
   const { host, call } = await start(t, [
-    { ...channels[0], recent: 5 },
-    { ...channels[1], recent: 5 },
+    { ...channels[0], recent: 5, exclusive: true },
+    { ...channels[1], recent: 5, exclusive: true },
   ])
   host.state('ready')
   const live = []
@@ -590,6 +590,9 @@ test('QQ challenges never reach chat, observers, recent messages or raw pulls', 
   send('first', '/pair ' + code)
   send('first', '/pair ' + code)
   send('quoted', '/pair ' + code, { original: false })
+  send('copied', '引用 > /PAIR ' + code + '。')
+  send('pasted', '上一段\n/confirm ' + code)
+  send('copied-dm', '收到 /confirm ' + code, { kind: 'c2c' })
   send('media', '/pair ' + code, { media: ['image'] })
   send('bad', '/PAIR ' + code)
   send('group', '/confirm ' + code)
@@ -618,4 +621,31 @@ test('QQ challenges never reach chat, observers, recent messages or raw pulls', 
   }
   send('ok', '/pairing is ordinary chat')
   assert.equal(live[0].text, '/pairing is ordinary chat')
+})
+
+test('non-exclusive QQ inputs cannot pair and media text cannot disclose a control code', async (t) => {
+  const { host, call } = await start(t, [
+    { ...channels[0], media: spec, exclusive: false },
+  ])
+  host.state('ready')
+  const sub = { ...spec, controls: true, lease: 'worker' }
+  await call('subscriptions.create', sub)
+  const text = '/pair ' + 'a'.repeat(24)
+  host.accept({ ...event, original: true, content: text })
+  assert.deepEqual(await call('inbox.pending', sub), [])
+  host.accept(
+    { ...event, messageId: 'voice', media: ['voice'], content: '请转写' },
+    undefined,
+    async () => ['刚才说 ' + text],
+  )
+  const d = await call('inbox.pull', sub)
+  await assert.rejects(
+    call('media.read', {
+      subscription: spec.subscription,
+      consumer: spec.consumer,
+      deliveryId: d.deliveryId,
+      eventId: d.event.eventId,
+    }),
+    /media_unavailable/,
+  )
 })

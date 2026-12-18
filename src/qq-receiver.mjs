@@ -3,6 +3,28 @@ import { capacity } from './recent.mjs'
 import { receiver } from './receiver.mjs'
 import { qqAccess } from './qq-access.mjs'
 
+// Commands must be direct. Suppress a copied code in prose, quotations and
+// decoded attachment text without turning the copied fragment into an action.
+function reserved(text) {
+  return (
+    typeof text === 'string' &&
+    (/^\s*\/(?:pair|confirm)(?:\s|$)/i.test(text) ||
+      /\/(?:pair|confirm)\s+[a-f0-9]{24}/i.test(text))
+  )
+}
+
+function guardedReader(read) {
+  if (typeof read !== 'function') return
+  return async () => {
+    const parts = await read()
+    requireThat(
+      Array.isArray(parts) && !parts.some(reserved),
+      'media_unavailable',
+    )
+    return parts
+  }
+}
+
 // Local policy of this adapter, not a promise about QQ's account quota.
 const origin = Object.freeze({
   maxMessages: 1,
@@ -191,10 +213,8 @@ export function qqReceiver(
         // Reserved credential-bearing commands never become normal chat, even
         // if malformed, quoted or sent to a bot with no compatible Worker.
         let control
-        if (
-          typeof content === 'string' &&
-          /^\s*\/(?:pair|confirm)(?:\s|$)/i.test(content)
-        ) {
+        if (reserved(content)) {
+          if (!row.exclusive) return
           const cmd = /^\/(pair|confirm) ([a-f0-9]{24})$/.exec(content.trim())
           if (!original || !cmd || (kind !== 'private' && cmd[1] === 'confirm'))
             return
@@ -207,7 +227,7 @@ export function qqReceiver(
           row,
           full,
           send: kind === 'private' || mentioned ? send : undefined,
-          read,
+          read: guardedReader(read),
           event: {
             messageId: digest([row.key, messageId]),
             sender,
