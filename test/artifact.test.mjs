@@ -5,7 +5,12 @@ import { createServer } from 'node:http'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
-import { artifactRequest } from '../src/artifact.mjs'
+import { artifactHelp, artifactRequest } from '../src/artifact.mjs'
+
+test('approval help refers to the live host deadline instead of the entire task', () => {
+  assert.match(artifactHelp, /remainingMs/)
+  assert.doesNotMatch(artifactHelp, /\d+ seconds/)
+})
 
 const event = '1'.repeat(64)
 const sender = 'a'.repeat(64)

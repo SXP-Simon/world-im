@@ -4,7 +4,7 @@ import { id, requireThat } from './event.mjs'
 import { invokeHost, version } from './hook.mjs'
 
 export const artifactHelp = [
-  'Local administrator only · QQ · review the pending request within 45 seconds',
+  'Local administrator only · QQ · check remainingMs in world artifact ls before approval',
   'world artifact ls',
   'world artifact approve --event <digest> --binding <name> --if-version <n> --sender <digest> --file <absolute-path>',
 ].join('\n')
