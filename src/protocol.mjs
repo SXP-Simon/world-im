@@ -29,6 +29,7 @@ export const protocol = Object.freeze({
     'diagnostics',
     'capability.catalog',
     'prompt.examples',
+    'hook.filters',
   ]),
 })
 

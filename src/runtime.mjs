@@ -40,3 +40,16 @@ export {
   buildDiagnostic,
   diagnoseBotSetup,
 } from './diagnostics.mjs'
+export {
+  DEFAULT_HOOK_FILTER_TIMEOUT_MS,
+  MAX_HOOK_FILTER_STDOUT_BYTES,
+  SECRET_ENV_KEY_PATTERN,
+  HOOK_FILTER_DIRECTIONS,
+  INBOUND_HOOK_ACTIONS,
+  OUTBOUND_HOOK_ACTIONS,
+  sanitizeHookFilterEnv,
+  matchesHookFilterScope,
+  runHookFilterCommand,
+  evaluateInboundHooks,
+  evaluateOutboundHooks,
+} from './hook-filters.mjs'
