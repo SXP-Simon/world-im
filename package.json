@@ -1,0 +1,23 @@
+{
+  "name": "world-im",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "bin": {
+    "world": "./src/cli.mjs"
+  },
+  "exports": {
+    "./runtime": "./src/runtime.mjs",
+    "./protocol": "./src/protocol.mjs"
+  },
+  "files": ["src", "contract", "SCOPES.md", "ARCHITECTURE.md", "BINDINGS.md", "IDENTITY.md"],
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "test": "node --test"
+  },
+  "optionalDependencies": {
+    "silk-wasm": "3.7.1"
+  }
+}
